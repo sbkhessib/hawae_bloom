@@ -1,6 +1,7 @@
 import type { ContentLanguage, EducationContent } from "../../types";
 import { PREGNANCY_GUIDE_SLUG } from "../pregnancy-weeks";
 import { RAMADAN_GUIDE_SLUG, RAMADAN_TEXTS, ramadanSections } from "../ramadan";
+import { CONTRACEPTION_SHEET_SLUG, CONTRACEPTION_TEXTS } from "../contraception";
 import { PILL_SHEET_SLUG, PILL_TEXTS } from "../pill";
 import { VACCINE_SHEET_SLUG, vaccineSheetText } from "../vaccines";
 import { AEB } from "./aeb";
@@ -24,6 +25,7 @@ const BY_LANGUAGE: Record<TranslatedLanguage, Record<string, ContentTranslation>
     [PREGNANCY_GUIDE_SLUG]: pregnancyGuideTranslation("en"),
     [RAMADAN_GUIDE_SLUG]: ramadanTranslation("en"),
     [PILL_SHEET_SLUG]: PILL_TEXTS.en,
+    [CONTRACEPTION_SHEET_SLUG]: CONTRACEPTION_TEXTS.en,
     [VACCINE_SHEET_SLUG]: vaccineSheetText("en"),
   },
   ar: {
@@ -32,6 +34,7 @@ const BY_LANGUAGE: Record<TranslatedLanguage, Record<string, ContentTranslation>
     [PREGNANCY_GUIDE_SLUG]: pregnancyGuideTranslation("ar"),
     [RAMADAN_GUIDE_SLUG]: ramadanTranslation("ar"),
     [PILL_SHEET_SLUG]: PILL_TEXTS.ar,
+    [CONTRACEPTION_SHEET_SLUG]: CONTRACEPTION_TEXTS.ar,
     [VACCINE_SHEET_SLUG]: vaccineSheetText("ar"),
   },
   aeb: {
@@ -40,6 +43,7 @@ const BY_LANGUAGE: Record<TranslatedLanguage, Record<string, ContentTranslation>
     [PREGNANCY_GUIDE_SLUG]: pregnancyGuideTranslation("aeb"),
     [RAMADAN_GUIDE_SLUG]: ramadanTranslation("aeb"),
     [PILL_SHEET_SLUG]: PILL_TEXTS.aeb,
+    [CONTRACEPTION_SHEET_SLUG]: CONTRACEPTION_TEXTS.aeb,
     [VACCINE_SHEET_SLUG]: vaccineSheetText("aeb"),
   },
 };

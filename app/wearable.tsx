@@ -24,6 +24,7 @@ import {
   type DayValue,
   type WearableSamples,
 } from "@/src/lib/wearables";
+import { contraceptionLine, hidesFertileDays } from "@/src/lib/contraception";
 import { shareReport } from "@/src/lib/share-report";
 import { buildWearableReportHtml } from "@/src/lib/wearable-report";
 import { useAuth } from "@/src/state/auth-context";
@@ -196,7 +197,9 @@ function Measurements({
     ({ type, title, enabled }) => enabled && type === "medication" && title === tFamily("reminderName"),
   );
   const ovulation =
-    menopause || onPill ? null : estimateOvulation(temperature.nights, { periodHistory: settings.periodHistory });
+    menopause || onPill || hidesFertileDays(settings)
+      ? null
+      : estimateOvulation(temperature.nights, { periodHistory: settings.periodHistory });
   const warm = warmNight(temperature.nights, today);
   const nothing = !sleep.length && !heart.length && !steps.length && !temperature.known;
 
@@ -215,6 +218,7 @@ function Measurements({
           steps,
           periodHistory: settings.periodHistory,
           ovulation,
+          contraception: contraceptionLine(settings),
         }),
         t("shareButton"),
       );

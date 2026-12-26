@@ -25,6 +25,7 @@ const report: WearableReport = {
     { day: TODAY, value: 100 },
   ],
   periodHistory: [ago(20), ago(90)],
+  contraception: "Contraception indiquée par la patiente : Préservatif",
   ovulation: { riseFrom: ago(4), rise: 0.31, from: ago(7), to: ago(3) },
 };
 

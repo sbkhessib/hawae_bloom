@@ -1,4 +1,5 @@
 import { addDays, daysBetween, fromIsoDate, toIsoDate } from "@/src/lib/dates";
+import { hidesPeriodForecast } from "@/src/lib/contraception";
 import { pregnancyProgress } from "@/src/lib/care-timeline";
 import { predictionCycleLength } from "@/src/lib/cycle-history";
 import type { CycleSettings } from "@/src/state/cycle-context";
@@ -35,7 +36,8 @@ type Settings = Pick<
   | "pregnancyEndedAt"
   | "latePeriodPrompt"
   | "latePeriodSnoozedUntil"
->;
+> &
+  Partial<Pick<CycleSettings, "contraception">>;
 
 /**
  * Date since which cycle predictions are meaningless: a birth (for a year at
@@ -67,6 +69,8 @@ export type PeriodDelay = {
 export function periodDelay(settings: Settings, today = new Date()): PeriodDelay | null {
   if (settings.careMode !== "cycle" || !settings.onboardingComplete) return null;
   if (settings.periodHistory.length === 0) return null;
+  // Injection, implant, hormonal IUD: no period is expected on a given day.
+  if (hidesPeriodForecast(settings)) return null;
   if (predictionsPausedSince(settings, today)) return null;
   const expected = addDays(settings.lastPeriodStart, predictionCycleLength(settings));
   const daysLate = daysBetween(expected, today);
@@ -141,11 +145,14 @@ export function birthQuestion(
  * and has recorded no period for 12 months. Never inferred from age.
  */
 export function menopauseSuggestion(
-  settings: Pick<CycleSettings, "periodHistory" | "menopauseSuggestionDismissed">,
+  settings: Pick<CycleSettings, "periodHistory" | "menopauseSuggestionDismissed"> &
+    Partial<Pick<CycleSettings, "contraception">>,
   lifeStages: readonly LifeStage[],
   today = new Date(),
 ): boolean {
   if (settings.menopauseSuggestionDismissed) return false;
+  // A method that stops the periods says nothing about the menopause.
+  if (hidesPeriodForecast(settings)) return false;
   if (!lifeStages.includes("perimenopause") || lifeStages.includes("menopause")) return false;
   const last = settings.periodHistory[0];
   if (!last) return false;

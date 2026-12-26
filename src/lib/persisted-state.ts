@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addDays, toIsoDate } from "@/src/lib/dates";
 import { PREGNANCY_SITUATIONS } from "@/src/lib/care-timeline";
+import { CONTRACEPTIVE_METHODS } from "@/src/lib/contraception";
 import type { CycleSettings } from "@/src/state/cycle-context";
 import type { DailyReminder, PatientData } from "@/src/types/patient";
 
@@ -39,6 +40,7 @@ export function defaultCycleSettings(today = new Date()): CycleSettings {
     pregnancySituation: "standard",
     deliveredAt: null,
     pregnancyEndedAt: null,
+    contraception: null,
     latePeriodPrompt: null,
     latePeriodSnoozedUntil: null,
     pmaResultAnsweredFor: null,
@@ -66,6 +68,16 @@ const cycleSettingsSchema = z.object({
   pregnancySituation: z.enum(PREGNANCY_SITUATIONS).optional(),
   deliveredAt: isoDate.nullable().optional(),
   pregnancyEndedAt: isoDate.nullable().optional(),
+  contraception: z
+    .object({
+      method: z.enum(CONTRACEPTIVE_METHODS),
+      startedOn: isoDate.nullable(),
+      dueOn: isoDate.nullable(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      reminderIds: z.array(z.string()),
+    })
+    .nullable()
+    .optional(),
   latePeriodPrompt: z.boolean().nullable().optional(),
   latePeriodSnoozedUntil: isoDate.nullable().optional(),
   pmaResultAnsweredFor: isoDate.nullable().optional(),

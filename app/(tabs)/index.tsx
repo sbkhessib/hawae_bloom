@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, type Href } from "expo-router";
-import type { ComponentProps } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BloomHomeCard } from "@/components/bloom-home-card";
@@ -11,7 +11,16 @@ import { MascotCompanion } from "@/components/mascot";
 import { TransitionCards } from "@/components/transition-cards";
 import { Card, DecorativeBackdrop, Page, SectionTitle } from "@/components/ui";
 import { tipsForMode } from "@/src/data/care-content";
-import { daysBetween, formatShortDate, fromIsoDate, getNextPeriodStart } from "@/src/lib/dates";
+import { hidesPeriodForecast, nextEvents } from "@/src/lib/contraception";
+import {
+  daysBetween,
+  formatFullDate,
+  formatShortDate,
+  fromIsoDate,
+  getNextPeriodStart,
+  toIsoDate,
+} from "@/src/lib/dates";
+import { tContraception } from "@/src/i18n/texts/contraception";
 import { upcomingAppointments, useNow } from "@/src/lib/appointments";
 import { pregnancyProgress } from "@/src/lib/care-timeline";
 import { predictionCycleLength } from "@/src/lib/cycle-history";
@@ -20,6 +29,7 @@ import { deliveryLandmarkText } from "@/src/lib/delivery-landmark-text";
 import { tTransitions } from "@/src/i18n/texts/transitions";
 import { isReminderDueOn, localDateKey } from "@/src/lib/reminders";
 import { useCycle, type CycleSettings } from "@/src/state/cycle-context";
+import { useContraception } from "@/src/state/use-contraception";
 import { usePatientData } from "@/src/state/patient-data-context";
 import { usePreferences } from "@/src/state/preferences-context";
 import { colors } from "@/src/theme/colors";
@@ -30,6 +40,20 @@ export default function HomeScreen() {
   const { settings } = useCycle();
   const { mascotVisible } = usePreferences();
   const { data, toggleReminder } = usePatientData();
+  // A patch, ring or injection reminder must not go on ringing during a pregnancy.
+  const { current: contraception, stop: stopContraception } = useContraception();
+  const stopping = useRef(false);
+  const outdated =
+    settings.careMode === "pregnancy" &&
+    contraception !== null &&
+    ["patch", "ring", "injection"].includes(contraception.method);
+  useEffect(() => {
+    if (!outdated || stopping.current) return;
+    stopping.current = true;
+    void stopContraception().finally(() => {
+      stopping.current = false;
+    });
+  }, [outdated, stopContraception]);
   const displayName = settings.firstName || t("you");
   const tips = tipsForMode(settings.careMode, settings.pregnancyTrimester);
   const featuredTip = tips.find((tip) => tip.featured) ?? tips[0];
@@ -319,6 +343,35 @@ function ModeHero({ settings }: { settings: CycleSettings }) {
           <Text style={styles.modeText}>{tTransitions("pausedText")}</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push("/(tabs)/cycle")} style={styles.modeLink}>
             <Text style={styles.modeLinkText}>{tTransitions("pausedLink")}</Text>
+            <Ionicons name="arrow-forward" style={FLIP} size={15} color="#A8E0DA" />
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  // Injection, implant, hormonal IUD: her method and its next date, instead of a period nobody can predict.
+  if (settings.contraception && hidesPeriodForecast(settings)) {
+    const [next] = nextEvents(settings.contraception, toIsoDate(new Date()), 1);
+    return (
+      <View style={styles.modeHero}>
+        <View style={styles.modeIcon}>
+          <Ionicons name="shield-checkmark-outline" size={36} color={colors.roseDeep} />
+        </View>
+        <View style={styles.modeCopy}>
+          <Text style={styles.modeLabel}>{tContraception("homeLabel")}</Text>
+          <Text style={styles.modeTitle}>{tContraception(settings.contraception.method)}</Text>
+          <Text style={styles.modeText}>
+            {next
+              ? `${next.kind === "injection" ? tContraception("injectionEvent") : tContraception(next.kind)} · ${formatFullDate(next.day)}`
+              : tContraception("homeText")}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/contraception" as Href)}
+            style={styles.modeLink}
+          >
+            <Text style={styles.modeLinkText}>{tContraception("homeLink")}</Text>
             <Ionicons name="arrow-forward" style={FLIP} size={15} color="#A8E0DA" />
           </Pressable>
         </View>

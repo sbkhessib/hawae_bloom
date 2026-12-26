@@ -5,6 +5,7 @@ import { toIsoDate } from "@/src/lib/dates";
 import { getHealthValue, removeHealthValue, setHealthValue } from "@/src/lib/health-store";
 import { defaultCycleSettings, parseCycleSettings, serializeCycleSettings } from "@/src/lib/persisted-state";
 import { clearWriteFailure, reportWriteFailure } from "@/src/lib/storage-status";
+import type { Contraception } from "@/src/lib/contraception";
 import type { CareMode } from "@/src/types/content";
 
 const STORAGE_KEY = "hawae-patient-cycle-v1";
@@ -33,6 +34,8 @@ export type CycleSettings = {
   deliveredAt: string | null;
   /** Date the pregnancy follow-up was stopped without a birth: cycle predictions wait for the next period. */
   pregnancyEndedAt: string | null;
+  /** Contraceptive method she says she uses; null when none is noted. */
+  contraception: Contraception | null;
   /** Late-period question on the home screen; null follows the default (on, off for minors). */
   latePeriodPrompt: boolean | null;
   /** The late-period question is not asked again before this date. */

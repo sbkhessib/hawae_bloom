@@ -14,11 +14,13 @@ import {
 } from "@/src/lib/dates";
 import { isChronologicalProtocol, pregnancyLmpError, pregnancyProgress } from "@/src/lib/care-timeline";
 import { cycleStats, predictionCycleLength } from "@/src/lib/cycle-history";
+import { hidesFertileDays, hidesPeriodForecast } from "@/src/lib/contraception";
 import { periodDelay, predictionsPausedSince } from "@/src/lib/life-transitions";
 import { deliveryLandmarkText } from "@/src/lib/delivery-landmark-text";
 import { formatFrenchInputDate, localDateKey, parseFrenchDate } from "@/src/lib/reminders";
 import { useCycle, type CycleSettings } from "@/src/state/cycle-context";
 import { colors } from "@/src/theme/colors";
+import { tContraception } from "@/src/i18n/texts/contraception";
 import { tWearable } from "@/src/i18n/texts/wearable";
 import { tCycle as t } from "@/src/i18n/texts/cycle";
 import { FLIP } from "@/src/i18n/core";
@@ -46,6 +48,8 @@ export default function CycleScreen() {
   const stats = cycleStats(settings.periodHistory);
   // No prediction after a pregnancy until a new period is recorded, nor beyond a late period.
   const paused = predictionsPausedSince(settings) !== null;
+  const noFertileDays = hidesFertileDays(settings);
+  const noForecast = hidesPeriodForecast(settings);
   const delay = periodDelay(settings);
   const predictionsUntil = delay ? delay.expected : null;
 
@@ -123,9 +127,12 @@ export default function CycleScreen() {
               {cells.map((cell) => {
                 const rawPhase = getCyclePhase(cell.date, settings.lastPeriodStart, cycleLength, settings.periodLength);
                 const phase =
-                  rawPhase !== "period" && (paused || (predictionsUntil !== null && cell.iso >= predictionsUntil))
+                  (noFertileDays && (rawPhase === "fertile" || rawPhase === "ovulation")) ||
+                  (noForecast && rawPhase === "predicted")
                     ? null
-                    : rawPhase;
+                    : rawPhase !== "period" && (paused || (predictionsUntil !== null && cell.iso >= predictionsUntil))
+                      ? null
+                      : rawPhase;
                 const tone = phase ? phaseColors[phase] : null;
                 const isSelected = selected === cell.iso;
                 const isToday = today === cell.iso;
@@ -167,10 +174,19 @@ export default function CycleScreen() {
 
             <View style={styles.legend}>
               <Legend color={colors.period} label={t("legendPeriod")} />
-              <Legend color={colors.roseSoft} border={colors.rose} label={t("legendPredicted")} />
-              <Legend color={colors.tealSoft} label={t("legendFertile")} />
-              <Legend color={colors.gold} label={t("legendOvulation")} />
+              {noForecast ? null : <Legend color={colors.roseSoft} border={colors.rose} label={t("legendPredicted")} />}
+              {noFertileDays ? null : (
+                <>
+                  <Legend color={colors.tealSoft} label={t("legendFertile")} />
+                  <Legend color={colors.gold} label={t("legendOvulation")} />
+                </>
+              )}
             </View>
+            {noFertileDays ? (
+              <Text style={styles.contraceptionNote}>
+                {noForecast ? tContraception("forecastNote") : tContraception("calendarNote")}
+              </Text>
+            ) : null}
           </Card>
 
           <Card style={styles.selectedCard}>
@@ -655,6 +671,7 @@ const styles = StyleSheet.create({
   journeyTitleActive: { color: colors.roseDeep },
   journeyText: { marginTop: 4, color: colors.inkSoft, fontSize: 13, lineHeight: 19 },
   stageHint: { marginTop: 6, color: colors.teal, fontSize: 13, fontWeight: "900" },
+  contraceptionNote: { marginTop: 10, color: colors.muted, fontSize: 14, lineHeight: 20 },
   followLinks: { marginTop: 17, flexDirection: "row", flexWrap: "wrap", gap: 10 },
   followLinkWide: { flexBasis: "100%" },
   followLink: {

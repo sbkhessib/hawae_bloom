@@ -9,6 +9,7 @@ import { colors } from "@/src/theme/colors";
 import { tJourneys as t } from "@/src/i18n/texts/journeys";
 import { FLIP } from "@/src/i18n/core";
 import { tRamadan } from "@/src/i18n/texts/ramadan";
+import { tContraception } from "@/src/i18n/texts/contraception";
 import { tFamily } from "@/src/i18n/texts/family";
 
 const JOURNEYS = [
@@ -41,6 +42,12 @@ const JOURNEYS = [
     icon: "happy-outline",
     title: tFamily("babyTitle"),
     text: tFamily("babyText"),
+  },
+  {
+    href: "/contraception",
+    icon: "shield-checkmark-outline",
+    title: tContraception("hubTitle"),
+    text: tContraception("hubText"),
   },
   {
     href: "/pill",

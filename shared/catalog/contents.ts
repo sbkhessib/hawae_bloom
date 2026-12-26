@@ -3,6 +3,7 @@ import { DRAFT_AUTHOR, DRAFT_REVIEW_DUE, GENERAL_CONTENTS } from "./contents-gen
 import { LIFE_STAGE_CONTENTS } from "./contents-life-stages";
 import { pregnancyGuideContent } from "./pregnancy-weeks";
 import { ramadanGuideContent } from "./ramadan";
+import { contraceptionSheetContent } from "./contraception";
 import { pillSheetContent } from "./pill";
 import { vaccineSheetContent } from "./vaccines";
 
@@ -13,6 +14,7 @@ export const EDUCATION_CONTENTS: EducationContent[] = [
   pregnancyGuideContent({ author: DRAFT_AUTHOR, reviewDueAt: DRAFT_REVIEW_DUE }),
   ramadanGuideContent({ author: DRAFT_AUTHOR, reviewDueAt: DRAFT_REVIEW_DUE }),
   pillSheetContent({ author: DRAFT_AUTHOR, reviewDueAt: DRAFT_REVIEW_DUE }),
+  contraceptionSheetContent({ author: DRAFT_AUTHOR, reviewDueAt: DRAFT_REVIEW_DUE }),
   vaccineSheetContent({ author: DRAFT_AUTHOR, reviewDueAt: DRAFT_REVIEW_DUE }),
 ];
 

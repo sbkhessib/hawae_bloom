@@ -171,6 +171,16 @@ export const REF = {
     title: "Contraception chez la femme adulte et l'adolescente",
     url: "https://www.has-sante.fr/jcms/c_1752542/fr/contraception-chez-la-femme-adulte-et-de-l-adolescente-en-age-de-procreer-hors-post-partum-et-post-ivg",
   },
+  cdcContraception: {
+    organisation: "CDC",
+    title: "U.S. Selected Practice Recommendations for Contraceptive Use, 2024",
+    url: "https://www.cdc.gov/contraception/hcp/usspr/index.html",
+  },
+  hasPatchRing: {
+    organisation: "HAS",
+    title: "Contraception estroprogestative transdermique ou vaginale : dispensation en officine",
+    url: "https://www.has-sante.fr/jcms/c_1759931",
+  },
   cngofPostpartum: {
     organisation: "CNGOF",
     title: "Recommandations pour la pratique clinique : le post-partum",

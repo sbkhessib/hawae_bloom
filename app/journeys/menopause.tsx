@@ -7,7 +7,8 @@ import { AcademyLink, Alerts, Check, Label, Notes, Options, PrimaryButton, Scale
 import { Card, DecorativeBackdrop, Page } from "@/components/ui";
 import { daysBetween, formatFullDate, fromIsoDate } from "@/src/lib/dates";
 import { menopauseAlerts, summariseMenopause, upsertEntry, type MenopauseEntry } from "@/src/lib/journals";
-import { buildMenopauseReportHtml, shareMenopauseReport } from "@/src/lib/menopause-report";
+import { buildMenopauseReportHtml } from "@/src/lib/menopause-report";
+import { shareReport } from "@/src/lib/share-report";
 import { localDateKey } from "@/src/lib/reminders";
 import { useCycle } from "@/src/state/cycle-context";
 import { useJournals } from "@/src/state/journals-context";
@@ -54,17 +55,18 @@ export default function MenopauseJourneyScreen() {
     setSaved(entry);
   }
 
-  async function shareReport() {
+  async function share() {
     if (!summary) return;
     setReportError("");
     try {
-      await shareMenopauseReport(
+      await shareReport(
         buildMenopauseReportHtml({
           firstName: settings.firstName,
           summary,
           lastPeriod,
           questions: journals.consultationQuestions.menopause,
         }),
+        "Partager mon résumé",
       );
     } catch {
       setReportError(t("reportError"));
@@ -190,7 +192,7 @@ export default function MenopauseJourneyScreen() {
                   }
                   placeholder={t("menoQuestionsPlaceholder")}
                 />
-                <PrimaryButton label={t("shareReport")} onPress={() => void shareReport()} />
+                <PrimaryButton label={t("shareReport")} onPress={() => void share()} />
                 {reportError ? <Text style={styles.error}>{reportError}</Text> : null}
                 <Text style={styles.small}>{t("reportNote")}</Text>
               </>

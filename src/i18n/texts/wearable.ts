@@ -6,7 +6,7 @@ export const tWearable = defineTexts({
     eyebrow: "MONTRE ET BAGUE",
     title: "Votre corps,",
     accent: "nuit après nuit.",
-    private: "Rien n’est envoyé",
+    private: "Rien ne part sans vous",
     intro: "Reliez votre montre ou votre bague connectée pour voir vos nuits et votre cœur au fil de votre cycle.",
     worksWith: "Avec quels appareils ?",
     worksApple:
@@ -55,7 +55,19 @@ export const tWearable = defineTexts({
     temperatureExplain:
       "Elle monte souvent un peu après l’ovulation et redescend avec les règles. Le sommeil, la chaleur, un repas tardif ou une maladie la changent aussi.",
     temperatureLimits:
-      "Cette courbe n’est pas une contraception et ne donne pas la date de l’ovulation. Elle ne mesure pas la fièvre.",
+      "Ne vous en servez pas comme contraception. Une nuit normale n’écarte pas une fièvre : seul un thermomètre la mesure.",
+    warmTitle: "Nuit nettement plus chaude",
+    warmText:
+      "Votre peau était au moins 1 °C au-dessus de votre habitude. La chaleur ou une couverture peuvent suffire. Prenez votre température avec un thermomètre : dès 38 °C, demandez un avis médical.",
+    ovulationTitle: "Ovulation probablement passée",
+    ovulationRange: "Entre le {from} et le {to}",
+    ovulationText:
+      "Estimation faite après coup, d’après la hausse de vos nuits. Elle peut se tromper, et ne remplace pas un test d’ovulation ou un avis médical.",
+    shareTitle: "Pour votre médecin",
+    shareText:
+      "Un résumé des 30 derniers jours, en PDF et en français. Vous choisissez à qui l’envoyer et par quelle application.",
+    shareButton: "Envoyer à mon médecin",
+    shareFailed: "Le résumé n’a pas pu être créé. Réessayez.",
     temperatureLabel: "Courbe de température : {nights} nuits, de {low} à {high} degrés autour de l’habituelle.",
     pregnancyHint:
       "Pendant la grossesse, le cœur au repos bat souvent un peu plus vite. En cas de palpitations, de malaise ou d’essoufflement au repos, contactez votre équipe de soins.",
@@ -73,7 +85,7 @@ export const tWearable = defineTexts({
     eyebrow: "الساعة والخاتم",
     title: "جسمكِ،",
     accent: "ليلة بعد ليلة.",
-    private: "لا يُرسل أي شيء",
+    private: "لا يُرسل شيء دونكِ",
     intro: "اربطي ساعتكِ أو خاتمكِ الذكي لتري لياليكِ ونبضكِ على امتداد دورتكِ.",
     worksWith: "مع أي أجهزة؟",
     worksApple:
@@ -120,7 +132,17 @@ export const tWearable = defineTexts({
     periodMark: "بداية الدورة",
     temperatureExplain:
       "ترتفع غالبًا قليلًا بعد الإباضة وتنخفض مع الدورة. يغيّرها أيضًا النوم والحرّ والعشاء المتأخر والمرض.",
-    temperatureLimits: "هذا المنحنى ليس وسيلة لمنع الحمل ولا يحدد تاريخ الإباضة. ولا يقيس الحمى.",
+    temperatureLimits: "لا تعتمدي عليه لمنع الحمل. الليلة العادية لا تنفي الحمى: ميزان الحرارة وحده يقيسها.",
+    warmTitle: "ليلة أدفأ بوضوح",
+    warmText:
+      "كانت حرارة جلدكِ أعلى من المعتاد بدرجة واحدة على الأقل. قد يكفي الحرّ أو الغطاء لتفسير ذلك. قيسي حرارتكِ بميزان حرارة: ابتداءً من 38 °م، اطلبي رأيًا طبيًا.",
+    ovulationTitle: "الإباضة حدثت على الأرجح",
+    ovulationRange: "بين {from} و{to}",
+    ovulationText: "تقدير لاحق حسب ارتفاع حرارة لياليكِ. قد يخطئ، ولا يعوّض اختبار الإباضة أو الرأي الطبي.",
+    shareTitle: "لطبيبكِ",
+    shareText: "ملخص لآخر 30 يومًا بصيغة PDF وبالفرنسية. أنتِ تختارين لمن ترسلينه وبأي تطبيق.",
+    shareButton: "إرسال إلى طبيبي",
+    shareFailed: "تعذّر إنشاء الملخص. أعيدي المحاولة.",
     temperatureLabel: "منحنى الحرارة: {nights} ليلة، من {low} إلى {high} درجة حول المعتادة.",
     pregnancyHint:
       "أثناء الحمل ينبض القلب عند الراحة أسرع قليلًا في الغالب. عند الخفقان أو الإغماء أو ضيق التنفس في الراحة، اتصلي بفريق رعايتكِ.",
@@ -136,7 +158,7 @@ export const tWearable = defineTexts({
     eyebrow: "WATCH AND RING",
     title: "Your body,",
     accent: "night after night.",
-    private: "Nothing is sent",
+    private: "Nothing leaves without you",
     intro: "Connect your watch or smart ring to see your nights and your heart along your cycle.",
     worksWith: "Which devices?",
     worksApple:
@@ -185,7 +207,18 @@ export const tWearable = defineTexts({
     temperatureExplain:
       "It often rises a little after ovulation and falls with the period. Sleep, heat, a late meal or an illness change it too.",
     temperatureLimits:
-      "This curve is not a contraceptive and does not give the date of ovulation. It does not measure fever.",
+      "Do not use it as contraception. A normal night does not rule out a fever: only a thermometer measures it.",
+    warmTitle: "A much warmer night",
+    warmText:
+      "Your skin was at least 1 °C above your usual. Heat or a blanket may be enough. Take your temperature with a thermometer: from 38 °C, ask for medical advice.",
+    ovulationTitle: "Ovulation has probably passed",
+    ovulationRange: "Between {from} and {to}",
+    ovulationText:
+      "Estimated afterwards, from the rise of your nights. It can be wrong and does not replace an ovulation test or medical advice.",
+    shareTitle: "For your doctor",
+    shareText: "A summary of the last 30 days, as a PDF in French. You choose who receives it and with which app.",
+    shareButton: "Send to my doctor",
+    shareFailed: "The summary could not be created. Try again.",
     temperatureLabel: "Temperature curve: {nights} nights, from {low} to {high} degrees around the usual one.",
     pregnancyHint:
       "During pregnancy the resting heart rate is often a little faster. With palpitations, faintness or breathlessness at rest, contact your care team.",
@@ -203,7 +236,7 @@ export const tWearable = defineTexts({
     eyebrow: "الساعة والخاتم",
     title: "بدنك،",
     accent: "ليلة بليلة.",
-    private: "ما يتبعث شي",
+    private: "ما يمشي شي من غيرك",
     intro: "اربط الساعة الذكية ولّا الخاتم الذكي متاعك، وشوف نومك وقلبك مع الدورة.",
     worksWith: "مع آما أجهزة؟",
     worksApple:
@@ -251,7 +284,19 @@ export const tWearable = defineTexts({
     periodMark: "بداية العادة",
     temperatureExplain:
       "عادة تطلع شويّة بعد التبويض وتهبط مع العادة. النوم، السخانة متاع الطقس، العشاء المتأخّر ولّا المرض يبدّلوها زادة.",
-    temperatureLimits: "المنحنى هذا موش وسيلة منع حمل وما يعطيش نهار التبويض. وما يقيسش السخانة متاع المرض.",
+    temperatureLimits:
+      "ما تعوّلش عليه باش تمنع الحمل. ليلة عادية ما تعنيش اللي ما فمّاش سخانة متاع مرض: كان ميزان الحرارة يقيسها.",
+    warmTitle: "ليلة سخونة أكثر برشا من العادة",
+    warmText:
+      "جلدك كان سخون بدرجة على الأقل أكثر من العادة. ينجّم يكون من الطقس ولّا من الغطا. قيس السخانة بميزان الحرارة: من 38 °م، شاور الطبيب.",
+    ovulationTitle: "التبويض تعدّى على الأغلب",
+    ovulationRange: "بين {from} و{to}",
+    ovulationText:
+      "تقدير نعملوه بعد ما يتعدّى، حسب السخانة اللي طلعت في الليالي متاعك. ينجّم يغلط، وما يعوّضش تحليل التبويض ولا رأي الطبيب.",
+    shareTitle: "للطبيب متاعك",
+    shareText: "ملخّص متاع آخر 30 يوم، PDF وبالفرنساوي. إنتي تختار لشكون تبعثو وبأنا تطبيقة.",
+    shareButton: "ابعث للطبيب متاعي",
+    shareFailed: "الملخّص ما تعملش. عاود جرّب.",
     temperatureLabel: "منحنى السخانة: {nights} ليلة، من {low} لـ {high} درجة على العادية.",
     pregnancyHint:
       "في الحمل، القلب وقت الراحة يدقّ عادة أسرع شويّة. كان تحسّ بدقّات قويّة، دوخة ولّا ضيقة في النفس وقت الراحة، كلّم الفريق الطبّي متاعك.",

@@ -1,12 +1,14 @@
 import { addDays, toIsoDate } from "@/src/lib/dates";
 import {
   average,
+  estimateOvulation,
   lastWeek,
   parseWearableChoice,
   periodsToOffer,
   restingHeartByDay,
   sleepByDay,
   temperatureCurve,
+  warmNight,
   type PeriodContext,
 } from "@/src/lib/wearables";
 
@@ -133,4 +135,60 @@ it("reads the saved choice, and stays disconnected when it is damaged", () => {
     connected: true,
     ignoredPeriods: ["2027-01-01"],
   });
+});
+
+describe("ovulation, estimated afterwards", () => {
+  /** Nights ending today, oldest first. */
+  const curve = (values: (number | null)[]) =>
+    values.flatMap((value, index) => (value === null ? [] : [{ day: ago(values.length - 1 - index), value }]));
+  const LOW = [0, 0.05, -0.05, 0, 0.05, -0.05, 0, 0.05];
+  const none = { periodHistory: [] };
+
+  it("gives a range around the night before a lasting rise", () => {
+    const estimate = estimateOvulation(curve([...LOW, 0.3, 0.35, 0.3, 0.3, 0.35]), none);
+    expect(estimate).toMatchObject({ riseFrom: ago(4), from: ago(7), to: ago(3) });
+    expect(estimate!.rise).toBeGreaterThanOrEqual(0.3);
+  });
+
+  it("stays silent while the third warm night is missing", () => {
+    expect(estimateOvulation(curve([...LOW, 0.3, 0.35]), none)).toBeNull();
+  });
+
+  it("stays silent without a clear and lasting rise", () => {
+    expect(estimateOvulation(curve([...LOW, ...LOW]), none)).toBeNull();
+    expect(estimateOvulation(curve([...LOW, 0.1, 0.1, 0.15, 0.1]), none)).toBeNull();
+    expect(estimateOvulation(curve([...LOW, 0.3, 0.3, 0.3, 0, 0, 0]), none)).toBeNull();
+  });
+
+  it("does not take a feverish peak for an ovulation", () => {
+    expect(estimateOvulation(curve([...LOW, 0.8, 1.6, 0.9]), none)).toBeNull();
+  });
+
+  it("stays silent when the nights are irregular", () => {
+    expect(estimateOvulation(curve([0.3, -0.3, 0.2, -0.2, 0.3, -0.3, 0.4, 0.2, 0.5]), none)).toBeNull();
+  });
+
+  it("keeps the estimate when the next period has just started", () => {
+    const nights = curve([...LOW, 0.3, 0.35, 0.3]);
+    expect(estimateOvulation(nights, { periodHistory: [TODAY, ago(16)] })).not.toBeNull();
+  });
+
+  it("needs nights without gaps around the rise", () => {
+    expect(estimateOvulation(curve([...LOW, 0.3, null, 0.3, 0.3]), none)).toBeNull();
+    expect(estimateOvulation(curve([0, 0, 0, null, null, null, 0, 0, 0, 0.3, 0.3, 0.3]), none)).toBeNull();
+  });
+
+  it("needs the eighth day of the cycle", () => {
+    const nights = curve([...LOW, 0.3, 0.35, 0.3]);
+    expect(estimateOvulation(nights, { periodHistory: [ago(14)] })).not.toBeNull();
+    expect(estimateOvulation(nights, { periodHistory: [ago(6)] })).toBeNull();
+  });
+});
+
+it("points out a much warmer night, only while it is recent", () => {
+  expect(warmNight([{ day: TODAY, value: 1.2 }], TODAY)?.value).toBe(1.2);
+  expect(warmNight([{ day: ago(1), value: 1 }], TODAY)).not.toBeNull();
+  expect(warmNight([{ day: ago(2), value: 1.5 }], TODAY)).toBeNull();
+  expect(warmNight([{ day: TODAY, value: 0.4 }], TODAY)).toBeNull();
+  expect(warmNight([], TODAY)).toBeNull();
 });

@@ -4,8 +4,10 @@ import { addDays, daysBetween, fromIsoDate, toIsoDate } from "@/src/lib/dates";
  * Watches and rings: what Bloom does with the samples read from Apple Health
  * or Health Connect. Pure functions, no access to the phone here.
  *
- * These are wellness landmarks shown as they are: no diagnosis, no alert, no
- * ovulation date and no contraceptive use is derived from them.
+ * Wellness landmarks: no diagnosis. The ovulation is only estimated afterwards,
+ * as a range, and never used for contraception; a much warmer night only leads
+ * to the thermometer (decision of 26/12/2026, thresholds to be confirmed by
+ * the medical lead).
  */
 export type WearableSamples = {
   /** Time actually asleep, possibly cut in stages and written by several apps. */
@@ -108,6 +110,94 @@ export function temperatureCurve(samples: WearableSamples["temperature"]): { nig
   return {
     nights: nights.map(({ day, value }) => ({ day, value: Math.round((value - usual) * 100) / 100 })),
     known: nights.length,
+  };
+}
+
+/**
+ * A night this much above her usual one (°C) is pointed out. Well beyond the
+ * rise of the second half of the cycle (about 0.3 °C); skin temperature does
+ * not measure fever, so the app only asks to use a thermometer.
+ */
+export const WARM_NIGHT = 1;
+
+/** The latest night when it was much warmer than usual, today or yesterday only. */
+export function warmNight(nights: DayValue[], today: string): DayValue | null {
+  const latest = nights.at(-1);
+  return latest && latest.value >= WARM_NIGHT && daysBetween(fromIsoDate(latest.day), fromIsoDate(today)) <= 1
+    ? latest
+    : null;
+}
+
+export type OvulationEstimate = {
+  /** First of the warmer nights. */
+  riseFrom: string;
+  rise: number;
+  /** Range shown to her: two days around the night before the rise. */
+  from: string;
+  to: string;
+};
+
+const LOW_NIGHTS = 6;
+const HIGH_NIGHTS = 3;
+/** Rise usually linked to ovulation, also the threshold of the wrist studies (doi 10.1093/humrep/deaf005). */
+const OVULATION_RISE = 0.2;
+/** Variation from night to night (°C, standard deviation) beyond which nothing is estimated. */
+const IRREGULAR_NIGHTS = 0.14;
+/** Before this day of the cycle, a rise is more likely the end of the previous one, or noise. */
+const EARLIEST_CYCLE_DAY = 8;
+
+/**
+ * Latest ovulation, estimated once it is over: three nights in a
+ * row warmer than the six before ("three over six"), by 0.2 °C on average.
+ * Null whenever the pattern is not clear: too many missing nights, a feverish
+ * peak, irregular nights, a rise that does not last. This simple rule is not a
+ * validated algorithm: the range is wide and the screen says it is an estimate.
+ */
+export function estimateOvulation(nights: DayValue[], context: { periodHistory: string[] }): OvulationEstimate | null {
+  const since = (from: string, to: string) => daysBetween(fromIsoDate(from), fromIsoDate(to));
+  /** Period before the rise: the one that follows it belongs to the next cycle. */
+  const periodBefore = (day: string) =>
+    [...context.periodHistory]
+      .sort()
+      .filter((start) => start <= day)
+      .at(-1);
+  const mean = (values: DayValue[]) => values.reduce((sum, { value }) => sum + value, 0) / values.length;
+  let best: { index: number; rise: number } | null = null;
+  for (let index = LOW_NIGHTS; index + HIGH_NIGHTS <= nights.length; index += 1) {
+    const low = nights.slice(index - LOW_NIGHTS, index);
+    const high = nights.slice(index, index + HIGH_NIGHTS);
+    const after = nights.slice(index + HIGH_NIGHTS, index + 2 * HIGH_NIGHTS);
+    // At most two missing nights before the rise, none during it.
+    if (since(low[0]!.day, high[0]!.day) > LOW_NIGHTS + 2) continue;
+    if (since(low.at(-1)!.day, high[0]!.day) !== 1) continue;
+    if (since(high[0]!.day, high[2]!.day) !== HIGH_NIGHTS - 1) continue;
+    const period = periodBefore(high[0]!.day);
+    // Day 1 is the first day of the period.
+    if (period && since(period, high[0]!.day) + 1 < EARLIEST_CYCLE_DAY) continue;
+    if ([...low, ...high, ...after].some(({ value }) => value >= WARM_NIGHT)) continue;
+    const usual = mean(low);
+    const rise = mean(high) - usual;
+    if (rise < OVULATION_RISE - 0.001) continue;
+    // Irregular nights: the rise must stand out from the usual variation.
+    const spread = Math.sqrt(
+      [...low.map(({ value }) => value - usual), ...high.map(({ value }) => value - usual - rise)].reduce(
+        (sum, gap) => sum + gap * gap,
+        0,
+      ) /
+        (LOW_NIGHTS + HIGH_NIGHTS - 2),
+    );
+    if (spread > IRREGULAR_NIGHTS || rise < 2 * spread) continue;
+    if (high.some(({ value }) => value < usual + OVULATION_RISE / 2)) continue;
+    if (after.length && mean(after) < usual + OVULATION_RISE / 2) continue;
+    if (!best || rise > best.rise + 0.001) best = { index, rise };
+  }
+  if (!best) return null;
+  const riseFrom = nights[best.index]!.day;
+  return {
+    riseFrom,
+    rise: Math.round(best.rise * 100) / 100,
+    from: toIsoDate(addDays(riseFrom, -3)),
+    to: toIsoDate(addDays(riseFrom, 1)),
   };
 }
 

@@ -1,6 +1,3 @@
-import * as Print from "expo-print";
-import * as Sharing from "expo-sharing";
-import { Platform } from "react-native";
 import { upcomingAppointments } from "@/src/lib/appointments";
 import { deliveryLandmark, pregnancyProgress, type PregnancySituation } from "@/src/lib/care-timeline";
 import { cycleStats } from "@/src/lib/cycle-history";
@@ -8,6 +5,7 @@ import { fromIsoDate } from "@/src/lib/dates";
 import { frenchSymptomLabel } from "@/src/data/symptoms";
 import { formatGlucose } from "@/src/lib/measurement-alerts";
 import { bloodType, recordState } from "@/src/lib/record";
+import { shareReport } from "@/src/lib/share-report";
 import type { CycleSettings } from "@/src/state/cycle-context";
 import { associatedSymptomLabels } from "@/src/lib/symptom-entry";
 import type { PatientData } from "@/src/types/patient";
@@ -155,20 +153,5 @@ export function buildFollowUpHtml(settings: CycleSettings, data: PatientData): s
 }
 
 export async function exportFollowUpPdf(settings: CycleSettings, data: PatientData): Promise<void> {
-  const html = buildFollowUpHtml(settings, data);
-  if (Platform.OS === "web") {
-    // Print the report itself, not the app screen.
-    if (typeof window === "undefined") return;
-    const report = window.open("", "_blank");
-    if (!report) return;
-    report.document.open();
-    report.document.write(html);
-    report.document.close();
-    report.focus();
-    report.print();
-    return;
-  }
-  const result = await Print.printToFileAsync({ html });
-  if (await Sharing.isAvailableAsync())
-    await Sharing.shareAsync(result.uri, { mimeType: "application/pdf", dialogTitle: "Exporter mon suivi HawaeMD" });
+  await shareReport(buildFollowUpHtml(settings, data), "Exporter mon suivi HawaeMD");
 }

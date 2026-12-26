@@ -108,7 +108,7 @@ export const POLICY_TEXTS: Record<Exclude<Language, "fr">, PolicySection[]> = {
         "لحديقة بلوم: حديقتكِ ومهامكِ ومكافآتكِ، وفقط إذا فعّلتِ ذلك، مراحل الحياة التي تختارينها (مثلًا «الحمل») لتكييف المهام.",
         "إذا استعملتِ دفتر الرضيع أو أدوات الحمل: تاريخ ولادة طفلكِ ورضعاته وحفاضاته ولقاحاته، والحركات التي تشعرين بها والانقباضات. تبقى على هذا الهاتف فقط، مثل بياناتكِ الصحية الأخرى.",
         "إذا استعملتِ أدوات الصحة الحميمة: المواضيع التي تشغلكِ، وأسئلتكِ وملاحظاتكِ للاستشارة، ومقالاتكِ المفضّلة، وملاحظاتكِ في «طريق الياسمين». تبقى هذه البيانات على هذا الهاتف فقط. ولا تُسجَّل أبدًا الحالات العاجلة التي تختارينها.",
-        "إذا ربطتِ ساعة أو خاتمًا ذكيًا: نومكِ وحرارة الليل ونبض القلب عند الراحة وخطواتكِ وتواريخ دورتكِ، تُقرأ من «صحة» من Apple أو من Health Connect بإذنكِ، معلومة بمعلومة. يعرضها التطبيق دون نسخها أو إرسالها، ولا يكتب شيئًا في «صحة» أو Health Connect. لا يُضاف تاريخ دورة إلى تقويمكِ إلا بموافقتكِ. يمكنكِ التوقف في أي وقت من التطبيق أو من إعدادات الهاتف.",
+        "إذا ربطتِ ساعة أو خاتمًا ذكيًا: نومكِ وحرارة الليل ونبض القلب عند الراحة وخطواتكِ وتواريخ دورتكِ، تُقرأ من «صحة» من Apple أو من Health Connect بإذنكِ، معلومة بمعلومة. يعرضها التطبيق دون الاحتفاظ بنسخة ودون إرسالها إلى أي خادم، ولا يكتب شيئًا في «صحة» أو Health Connect. إذا أنشأتِ ملخص PDF لطبيبكِ، فأنتِ من تختارين المرسل إليه وتطبيق الإرسال. لا يُضاف تاريخ دورة إلى تقويمكِ إلا بموافقتكِ. يمكنكِ التوقف في أي وقت من التطبيق أو من إعدادات الهاتف.",
       ],
     },
     {
@@ -169,7 +169,7 @@ export const POLICY_TEXTS: Record<Exclude<Language, "fr">, PolicySection[]> = {
         "For the Bloom garden: your garden, missions and rewards and, only if you turn it on, the life stages you choose (for example “pregnancy”) to adapt missions.",
         "If you use the baby book or the pregnancy tools: your child's date of birth, feeds, nappies and vaccines, the movements you feel and your contractions. Like your other health data, they stay only on this phone.",
         "If you use the intimate-health tools: the subjects that concern you, your questions and notes for the consultation, your favourite articles, and your notes in “The jasmine path”. These data stay only on this phone. The urgent situations you tick are never recorded.",
-        "If you connect a watch or a smart ring: your sleep, night temperature, resting heart rate, steps and period dates, read from Apple Health or Health Connect with your permission, type by type. The app shows them without copying or sending them, and writes nothing to Apple Health or Health Connect. A period date is added to your calendar only if you accept it. You can stop at any time in the app or in the phone's settings.",
+        "If you connect a watch or a smart ring: your sleep, night temperature, resting heart rate, steps and period dates, read from Apple Health or Health Connect with your permission, type by type. The app shows them without keeping a copy or sending them to a server, and writes nothing to Apple Health or Health Connect. If you create a PDF summary for your doctor, you choose the recipient and the app yourself. A period date is added to your calendar only if you accept it. You can stop at any time in the app or in the phone's settings.",
       ],
     },
     {
@@ -232,7 +232,7 @@ export const POLICY_TEXTS: Record<Exclude<Language, "fr">, PolicySection[]> = {
         "لجنينة بلوم: الجنينة، المهمات والهدايا متاعك، وكان تشعّلها برك، مراحل الحياة اللي تختارهم (مثلًا «الحمل») باش نظبطو المهمات.",
         "كان تستعمل كرني الصغير ولا أدوات الحمل: تاريخ ولادة صغيرك، الرضعات، الكوش والتلاقح، الحركات اللي تحسّ بيها والتقلّصات. كيف معلوماتك الصحّية الأخرى، تقعد في التليفون هذا برك.",
         "كان تستعمل أدوات الصحّة الحميمية: المواضيع اللي شاغلة بالك، أسئلتك وملاحظاتك للاستشارة، المقالات المفضّلة، وملاحظاتك في « ثنيّة الياسمين ». المعلومات هذي تقعد في التليفون هذا برك. والحالات الاستعجالية اللي تختارهم ما يتسجّلو أبدا.",
-        "إذا ربطتِ ساعة أو خاتمًا ذكيًا: نومكِ وحرارة الليل ونبض القلب عند الراحة وخطواتكِ وتواريخ دورتكِ، تُقرأ من «صحة» من Apple أو من Health Connect بإذنكِ، معلومة بمعلومة. يعرضها التطبيق دون نسخها أو إرسالها، ولا يكتب شيئًا في «صحة» أو Health Connect. لا يُضاف تاريخ دورة إلى تقويمكِ إلا بموافقتكِ. يمكنكِ التوقف في أي وقت من التطبيق أو من إعدادات الهاتف.",
+        "كان تربط ساعة ولّا خاتم ذكي: نومك، سخانة الليل، القلب وقت الراحة، الخطوات وتواريخ العادة، نقراوهم من «صحة» متاع Apple ولّا من Health Connect بالإذن متاعك، حاجة بحاجة. التطبيقة تورّيهم من غير ما تخلّي نسخة ومن غير ما تبعثهم لحتى سيرفر، وما تكتب شي في «صحة» ولا في Health Connect. كان تعمل ملخّص PDF للطبيب متاعك، إنتي تختار لشكون تبعثو وبأنا تطبيقة. تاريخ عادة ما يتزاد للروزنامة متاعك كان إذا قبلت. تنجّم توقّف وقت اللي تحب، من التطبيقة ولّا من إعدادات التليفون.",
       ],
     },
     {

@@ -8,26 +8,38 @@ import { PrimaryButton } from "@/components/journey-ui";
 import { Card, DecorativeBackdrop, DemoNotice, LoadingView, Page } from "@/components/ui";
 import { TemperatureChart, WeekBars } from "@/components/wearable-charts";
 import { formatNumber } from "@/src/i18n/core";
+import { tFamily } from "@/src/i18n/texts/family";
 import { tWearable as t } from "@/src/i18n/texts/wearable";
 import { formatShortDate, toIsoDate } from "@/src/lib/dates";
 import {
   average,
+  estimateOvulation,
   lastWeek,
   MIN_TEMPERATURE_NIGHTS,
   periodsToOffer,
   restingHeartByDay,
   sleepByDay,
   temperatureCurve,
+  warmNight,
   type DayValue,
   type WearableSamples,
 } from "@/src/lib/wearables";
+import { shareReport } from "@/src/lib/share-report";
+import { buildWearableReportHtml } from "@/src/lib/wearable-report";
 import { useAuth } from "@/src/state/auth-context";
 import { useBloom } from "@/src/state/bloom-context";
 import { useCycle } from "@/src/state/cycle-context";
+import { usePatientData } from "@/src/state/patient-data-context";
 import { useWearable } from "@/src/state/use-wearable";
 import { colors } from "@/src/theme/colors";
 
-type IconName = "moon-outline" | "thermometer-outline" | "heart-outline" | "walk-outline" | "calendar-outline";
+type IconName =
+  | "moon-outline"
+  | "thermometer-outline"
+  | "heart-outline"
+  | "walk-outline"
+  | "calendar-outline"
+  | "document-text-outline";
 
 const formatSleep = (minutes: number) =>
   t("hours", { hours: Math.floor(minutes / 60), minutes: String(minutes % 60).padStart(2, "0") });
@@ -156,6 +168,8 @@ function Measurements({
 }) {
   const { settings, markPeriodStart } = useCycle();
   const { profile } = useBloom();
+  const { data } = usePatientData();
+  const [shareFailed, setShareFailed] = useState(false);
   const [added, setAdded] = useState("");
   const today = toIsoDate(new Date());
   const sleep = sleepByDay(samples.sleep);
@@ -164,9 +178,10 @@ function Measurements({
   const cycleMode = settings.careMode === "cycle";
   const temperature = cycleMode ? temperatureCurve(samples.temperature) : { nights: [], known: 0 };
   const missing = MIN_TEMPERATURE_NIGHTS - temperature.known;
+  const menopause = profile?.lifeStages.includes("menopause") ?? false;
   const offer = periodsToOffer(samples.bleedingDays, {
     careMode: settings.careMode,
-    menopause: profile?.lifeStages.includes("menopause") ?? false,
+    menopause,
     periodHistory: settings.periodHistory,
     pregnancyOver:
       [settings.deliveredAt, settings.pregnancyEndedAt]
@@ -176,7 +191,37 @@ function Measurements({
     ignored: wearable.choice.ignoredPeriods,
     today,
   })[0];
+  // Hormonal contraception and menopause: a rise in temperature is not an ovulation.
+  const onPill = data.reminders.some(
+    ({ type, title, enabled }) => enabled && type === "medication" && title === tFamily("reminderName"),
+  );
+  const ovulation =
+    menopause || onPill ? null : estimateOvulation(temperature.nights, { periodHistory: settings.periodHistory });
+  const warm = warmNight(temperature.nights, today);
   const nothing = !sleep.length && !heart.length && !steps.length && !temperature.known;
+
+  async function share() {
+    setShareFailed(false);
+    try {
+      await shareReport(
+        buildWearableReportHtml({
+          firstName: settings.firstName,
+          careMode: settings.careMode,
+          today,
+          source: wearable.source.name,
+          sleep,
+          temperature: temperature.nights,
+          heart,
+          steps,
+          periodHistory: settings.periodHistory,
+          ovulation,
+        }),
+        t("shareButton"),
+      );
+    } catch {
+      setShareFailed(true);
+    }
+  }
 
   return (
     <>
@@ -239,6 +284,24 @@ function Measurements({
             <>
               <Text style={styles.hint}>{t("temperatureHint")}</Text>
               <TemperatureChart nights={temperature.nights} periods={settings.periodHistory} today={today} />
+              {warm ? (
+                <View accessibilityRole="alert" style={styles.warm}>
+                  <Text style={styles.cardTitle}>{t("warmTitle")}</Text>
+                  <Text style={styles.warmText}>{t("warmText")}</Text>
+                </View>
+              ) : null}
+              {ovulation ? (
+                <View style={styles.estimate}>
+                  <Text style={styles.cardTitle}>{t("ovulationTitle")}</Text>
+                  <Text style={styles.estimateValue}>
+                    {t("ovulationRange", {
+                      from: formatShortDate(ovulation.from),
+                      to: formatShortDate(ovulation.to),
+                    })}
+                  </Text>
+                  <Text style={styles.warmText}>{t("ovulationText")}</Text>
+                </View>
+              ) : null}
               <Text style={styles.body}>{t("temperatureExplain")}</Text>
               <Text style={[styles.body, styles.strong]}>{t("temperatureLimits")}</Text>
             </>
@@ -273,6 +336,20 @@ function Measurements({
           latestLabel={(day) => (day === today ? t("today") : formatShortDate(day))}
         />
       ) : null}
+      {nothing ? null : (
+        <Card style={styles.card}>
+          <CardHead icon="document-text-outline" title={t("shareTitle")} />
+          <Text style={styles.body}>{t("shareText")}</Text>
+          <View style={styles.gap}>
+            <PrimaryButton label={t("shareButton")} onPress={() => void share()} />
+          </View>
+          {shareFailed ? (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {t("shareFailed")}
+            </Text>
+          ) : null}
+        </Card>
+      )}
     </>
   );
 }
@@ -379,6 +456,10 @@ const styles = StyleSheet.create({
   value: { marginTop: 10, color: colors.ink, fontSize: 26, lineHeight: 34, fontWeight: "900" },
   hint: { marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 },
   body: { marginTop: 10, color: colors.inkSoft, fontSize: 15, lineHeight: 23 },
+  warm: { marginTop: 12, padding: 13, borderRadius: 14, backgroundColor: colors.warningSoft },
+  warmText: { marginTop: 5, color: colors.ink, fontSize: 15, lineHeight: 22 },
+  estimate: { marginTop: 12, padding: 13, borderRadius: 14, backgroundColor: colors.tealMist },
+  estimateValue: { marginTop: 5, color: colors.teal, fontSize: 18, lineHeight: 26, fontWeight: "900" },
   strong: { color: colors.ink, fontWeight: "800" },
   readRow: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 11 },
   readText: { color: colors.ink, fontSize: 15, lineHeight: 22, fontWeight: "700" },

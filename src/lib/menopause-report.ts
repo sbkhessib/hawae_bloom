@@ -1,6 +1,3 @@
-import * as Print from "expo-print";
-import * as Sharing from "expo-sharing";
-import { Platform } from "react-native";
 import type { MenopauseSummary } from "@/src/lib/journals";
 import { escapeHtml } from "@/src/lib/pdf-export";
 
@@ -39,21 +36,4 @@ export function buildMenopauseReportHtml(input: {
 <h2>Mes questions</h2><pre>${escapeHtml(input.questions.trim() || "—")}</pre>
 <p class="notice">Document rédigé par la patiente à partir de ses propres notes. Il ne contient aucune interprétation médicale et ne remplace pas l'examen ni l'avis de la professionnelle de santé.</p>
 </body></html>`;
-}
-
-export async function shareMenopauseReport(html: string): Promise<void> {
-  if (Platform.OS === "web") {
-    if (typeof window === "undefined") return;
-    const report = window.open("", "_blank");
-    if (!report) return;
-    report.document.open();
-    report.document.write(html);
-    report.document.close();
-    report.focus();
-    report.print();
-    return;
-  }
-  const result = await Print.printToFileAsync({ html });
-  if (await Sharing.isAvailableAsync())
-    await Sharing.shareAsync(result.uri, { mimeType: "application/pdf", dialogTitle: "Partager mon résumé" });
 }

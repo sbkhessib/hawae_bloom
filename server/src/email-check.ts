@@ -70,19 +70,44 @@ export async function createEmailCode(db: Queryable, config: ServerConfig, userI
   return rows.length ? code : null;
 }
 
-/** The attempt is counted before the comparison, so that simultaneous guesses all count. */
+/** The mailbox behind an address: "+tag" is ignored everywhere, and dots too at Gmail. */
+export function mailboxOf(address: string): string {
+  const [name = "", domain = ""] = address.trim().toLowerCase().split("@");
+  const base = name.split("+")[0]!;
+  return domain === "gmail.com" || domain === "googlemail.com"
+    ? `${base.replaceAll(".", "")}@gmail.com`
+    : `${base}@${domain}`;
+}
+
+/**
+ * The attempt is counted before the comparison, so that simultaneous guesses
+ * all count. "taken": another account already confirmed this mailbox.
+ */
 export async function confirmEmail(
   db: Queryable,
   config: ServerConfig,
   userId: string,
   code: string,
-): Promise<boolean> {
-  const [row] = await db.query<{ code_hash: string }>(
-    "UPDATE email_verifications SET attempts = attempts + 1 WHERE user_id = $1 AND expires_at > now() AND attempts < $2 RETURNING code_hash",
+): Promise<"ok" | "wrong" | "taken"> {
+  const [row] = await db.query<{ code_hash: string; email: string }>(
+    `UPDATE email_verifications v SET attempts = v.attempts + 1 FROM users u
+     WHERE u.id = v.user_id AND v.user_id = $1 AND v.expires_at > now() AND v.attempts < $2 RETURNING v.code_hash, u.email`,
     [userId, MAX_ATTEMPTS],
   );
-  if (!row || !timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(hashCode(config, userId, code)))) return false;
-  await db.query("UPDATE users SET email_verified_at = now() WHERE id = $1", [userId]);
+  if (!row || !timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(hashCode(config, userId, code)))) return "wrong";
+  const mailbox = mailboxOf(row.email);
+  try {
+    const updated = await db.query(
+      `UPDATE users SET email_verified_at = now(), verified_mailbox = $2
+       WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM users other WHERE other.verified_mailbox = $2 AND other.id <> $1) RETURNING id`,
+      [userId, mailbox],
+    );
+    if (!updated.length) return "taken";
+  } catch (error) {
+    // Two accounts confirming at the same moment: the unique index lets only one through.
+    if ((error as { code?: string }).code === "23505") return "taken";
+    throw error;
+  }
   await db.query("DELETE FROM email_verifications WHERE user_id = $1", [userId]);
-  return true;
+  return "ok";
 }

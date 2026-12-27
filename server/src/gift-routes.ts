@@ -61,7 +61,17 @@ async function giftsOf(db: Queryable, userId: string, lang: Language) {
 export async function giftRoutes(app: FastifyInstance, { context }: { context: AppContext }) {
   const { db, config } = context;
   const auth = requireAuth(context);
-  const strict = { config: { rateLimit: { max: config.authRateLimitPerMinute, timeWindow: "1 minute" } } };
+  // Counted per session, not per address: many patients share the one of their mobile operator.
+  const strict = {
+    config: {
+      rateLimit: {
+        max: config.authRateLimitPerMinute,
+        timeWindow: "1 minute",
+        keyGenerator: (request: { headers: { authorization?: string }; ip: string }) =>
+          request.headers.authorization ?? request.ip,
+      },
+    },
+  };
 
   /** Date from which this account can receive a gift. */
   const openOn = (createdAt: Date | string, days: number) =>
@@ -144,8 +154,9 @@ export async function giftRoutes(app: FastifyInstance, { context }: { context: A
 
   app.post("/v1/me/email/verify", { preHandler: auth, ...strict }, async (request) => {
     const { code } = parse(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), request.body);
-    if (!(await confirmEmail(db, config, userOf(request).id, code)))
-      throw new HttpError(422, "Code incorrect ou expiré.");
+    const result = await confirmEmail(db, config, userOf(request).id, code);
+    if (result === "wrong") throw new HttpError(422, "Code incorrect ou expiré.");
+    if (result === "taken") throw new HttpError(409, "Cette adresse est déjà confirmée sur un autre compte.");
     return { ok: true };
   });
 
@@ -153,7 +164,18 @@ export async function giftRoutes(app: FastifyInstance, { context }: { context: A
   app.post("/v1/gifts/offers/:id/redeem", { preHandler: auth, ...strict }, async (request) => {
     const user = userOf(request);
     const { id } = parse(idParams, request.params);
-    const { requestId } = parse(z.object({ requestId: z.string().uuid() }).strict(), request.body);
+    const { requestId, cost } = parse(
+      z
+        .object({
+          requestId: z.string().uuid(),
+          /** Price she saw and accepted. */
+          cost: z.number().int().min(1),
+          /** She declared being 18 or over. */
+          adult: z.literal(true),
+        })
+        .strict(),
+      request.body,
+    );
     await db.transaction(async (tx) => {
       await lockUser(tx, user.id);
       const key = `gift:${requestId}`;
@@ -180,6 +202,7 @@ export async function giftRoutes(app: FastifyInstance, { context }: { context: A
         [id, today],
       );
       if (!offer) throw new HttpError(404, "Cette offre n'est plus disponible.");
+      if (offer.cost !== cost) throw new HttpError(409, "Le prix de cette offre vient de changer.");
       const [taken] = await tx.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM redemptions WHERE user_id = $1 AND offer_id = $2 AND status <> 'refunded'",
         [user.id, id],
@@ -387,10 +410,20 @@ export async function giftAdminRoutes(app: FastifyInstance, { context }: { conte
     ];
     if (id) {
       // A code already given was promised until this date.
-      const [current] = await db.query<{ valid_until: string; given: boolean }>(
-        "SELECT valid_until::text AS valid_until, EXISTS (SELECT 1 FROM redemptions r WHERE r.offer_id = offers.id AND r.status = 'active') AS given FROM offers WHERE id = $1",
+      const [current] = await db.query<{
+        valid_until: string;
+        given: boolean;
+        partner_id: string;
+        codes: boolean;
+      }>(
+        `SELECT valid_until::text AS valid_until, partner_id,
+           EXISTS (SELECT 1 FROM redemptions r WHERE r.offer_id = offers.id AND r.status = 'active') AS given,
+           EXISTS (SELECT 1 FROM offer_codes c WHERE c.offer_id = offers.id) AS codes
+         FROM offers WHERE id = $1`,
         [id],
       );
+      if (current?.codes && current.partner_id !== offer.partnerId)
+        throw new HttpError(409, "Cette offre a déjà des codes : créez une nouvelle offre pour l'autre partenaire.");
       if (current?.given && offer.validUntil < current.valid_until)
         throw new HttpError(409, "Des patientes ont déjà un code : sa date limite ne peut pas être avancée.");
     }
@@ -449,7 +482,12 @@ export async function giftAdminRoutes(app: FastifyInstance, { context }: { conte
     if (!offer) throw new HttpError(404, "Offre introuvable");
     const added = await db.query(
       `INSERT INTO offer_codes (id, offer_id, code)
-       SELECT item.id::uuid, $1, item.code FROM jsonb_to_recordset($2::jsonb) AS item(id text, code text)
+       SELECT item.id::uuid, $1::uuid, item.code FROM jsonb_to_recordset($2::jsonb) AS item(id text, code text)
+       -- A code already used in another offer of the same partner would be given twice.
+       WHERE NOT EXISTS (
+         SELECT 1 FROM offer_codes c JOIN offers o ON o.id = c.offer_id
+         WHERE c.code = item.code AND o.partner_id = (SELECT partner_id FROM offers WHERE id = $1::uuid)
+       )
        ON CONFLICT (offer_id, code) DO NOTHING RETURNING id`,
       [id, JSON.stringify(codes.map((code) => ({ id: randomUUID(), code })))],
     );

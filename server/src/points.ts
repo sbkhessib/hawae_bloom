@@ -34,9 +34,12 @@ const KEY = "points_config";
 export async function loadPointsConfig(db: Queryable): Promise<PointsConfig> {
   const [row] = await db.query<{ value: string }>("SELECT value FROM app_settings WHERE key = $1", [KEY]);
   if (!row) return DEFAULT_POINTS_CONFIG;
-  const stored = pointsConfigSchema.safeParse(JSON.parse(row.value));
-  // Damaged settings close the shop rather than open it.
-  return stored.success ? stored.data : DEFAULT_POINTS_CONFIG;
+  // Damaged settings close the shop rather than open it, and never stop the missions.
+  try {
+    return pointsConfigSchema.parse(JSON.parse(row.value));
+  } catch {
+    return DEFAULT_POINTS_CONFIG;
+  }
 }
 
 export async function savePointsConfig(db: Queryable, config: PointsConfig): Promise<void> {

@@ -84,6 +84,14 @@
 - **Public cible :** 18 ans et plus. L'onglet Adolescence existe, mais un public mineur déclencherait les règles « Familles ».
 - **Classification du contenu (IARC) :** répondre au questionnaire (informations médicales, sexualité éducative).
 
+### Le jour où les cadeaux s'ouvrent
+
+Ils sont éteints au lancement. Avant de les allumer :
+
+- Google Play : relire la réponse « Contient des annonces » (des offres de partenaires peuvent compter comme de la publicité) et les règles sur les programmes de fidélité ; mettre à jour la sécurité des données (points et cadeaux, liés au compte).
+- App Store : l'app précise déjà qu'Apple ne participe pas aux cadeaux ; ajouter les points aux données collectées et l'expliquer dans les notes de revue.
+- Règlement des cadeaux relu par un juriste, avec le nom de la société.
+
 ## 4. Hors code, à trancher avant le lancement public
 
 - ⬜ **Statut réglementaire.** Décision du 23/12/2026 : lancement en Tunisie d'abord, avec les alertes. Avant la sortie publique, obtenir la réponse écrite de l'ANMPS. Dans App Store Connect et la Play Console, ne cocher que la Tunisie ; aucun pays de l'Union européenne avant l'avis d'un spécialiste.

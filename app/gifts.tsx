@@ -40,7 +40,7 @@ export default function GiftsScreen() {
   const { data } = shop;
   const today = toIsoDate(new Date());
 
-  async function run(action: () => Promise<string>, failure: string) {
+  async function run(action: () => Promise<string>, failure: string, conflict = failure) {
     if (busy) return;
     setBusy(true);
     setMessage("");
@@ -49,7 +49,15 @@ export default function GiftsScreen() {
       setMessage(await action());
     } catch (reason) {
       const status = reason instanceof ApiError ? reason.status : 0;
-      setError(status === 422 ? t("wrongCode") : status === 429 ? t("tooMany") : failure);
+      setError(
+        status === 422
+          ? t("wrongCode")
+          : status === 429
+            ? t("tooMany")
+            : status === 409 || status === 404
+              ? conflict
+              : failure,
+      );
     } finally {
       setBusy(false);
       shop.retry();
@@ -57,25 +65,29 @@ export default function GiftsScreen() {
   }
 
   const redeem = (offer: GiftOffer) =>
-    void run(async () => {
-      if (pending.current?.offer !== offer.id) pending.current = { offer: offer.id, requestId: Crypto.randomUUID() };
-      try {
-        await api(`/v1/gifts/offers/${offer.id}/redeem`, {
-          method: "POST",
-          body: { requestId: pending.current.requestId },
-        });
-      } catch (reason) {
-        // Refused by the server: nothing was spent, the next try is a new request.
-        if (reason instanceof ApiError) pending.current = null;
-        throw reason;
-      }
-      pending.current = null;
-      return t("received");
-    }, t("failed"));
+    void run(
+      async () => {
+        if (pending.current?.offer !== offer.id) pending.current = { offer: offer.id, requestId: Crypto.randomUUID() };
+        try {
+          await api(`/v1/gifts/offers/${offer.id}/redeem`, {
+            method: "POST",
+            body: { requestId: pending.current.requestId, cost: offer.cost, adult: true },
+          });
+        } catch (reason) {
+          // Refused by the server: nothing was spent, the next try is a new request.
+          if (reason instanceof ApiError) pending.current = null;
+          throw reason;
+        }
+        pending.current = null;
+        return t("received");
+      },
+      t("failed"),
+      t("changed"),
+    );
 
   function ask(offer: GiftOffer) {
     const title = t("confirmTitle", { points: offer.cost });
-    const text = t("confirmText", { title: offer.title, partner: offer.partner });
+    const text = `${t("confirmText", { title: offer.title, partner: offer.partner })} ${t("adult")}`;
     if (Platform.OS === "web") {
       if (window.confirm(`${title}\n${text}`)) redeem(offer);
       return;
@@ -236,7 +248,7 @@ function EmailCheck({
   run,
 }: {
   busy: boolean;
-  run: (action: () => Promise<string>, failure: string) => Promise<void>;
+  run: (action: () => Promise<string>, failure: string, conflict?: string) => Promise<void>;
 }) {
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
@@ -266,10 +278,14 @@ function EmailCheck({
             label={t("verify")}
             disabled={busy || code.length !== 6}
             onPress={() =>
-              void run(async () => {
-                await api("/v1/me/email/verify", { method: "POST", body: { code } });
-                return t("verified");
-              }, t("wrongCode"))
+              void run(
+                async () => {
+                  await api("/v1/me/email/verify", { method: "POST", body: { code } });
+                  return t("verified");
+                },
+                t("wrongCode"),
+                t("addressTaken"),
+              )
             }
           />
         </>

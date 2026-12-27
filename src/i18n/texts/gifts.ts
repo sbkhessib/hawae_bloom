@@ -3,6 +3,10 @@ import { defineTexts } from "../core";
 /** "Mes cadeaux": points earned with missions, exchanged for partners' gifts. Hidden until switched on in the dashboard. */
 export const tGifts = defineTexts({
   fr: {
+    addressTaken:
+      "Cette adresse est déjà confirmée sur un autre compte. Un seul compte par personne reçoit des cadeaux.",
+    changed: "Le prix ou la disponibilité a changé. Rien n’a été dépensé : regardez l’offre à jour.",
+    adult: "En confirmant, vous déclarez avoir 18 ans ou plus.",
     linkTitle: "Mes cadeaux",
     linkBalance: "{points} points",
     linkCodes: "Vos codes déjà reçus",
@@ -53,6 +57,9 @@ export const tGifts = defineTexts({
     rule5: "Réservé aux adultes. Apple et Google ne participent pas à ces cadeaux.",
   },
   ar: {
+    addressTaken: "هذا العنوان مؤكَّد على حساب آخر. حساب واحد لكل شخص يحصل على الهدايا.",
+    changed: "تغيّر السعر أو التوفر. لم يُنفق شيء: انظري إلى العرض المحدّث.",
+    adult: "بالتأكيد تصرّحين بأن عمركِ 18 سنة أو أكثر.",
     linkTitle: "هداياي",
     linkBalance: "{points} نقطة",
     linkCodes: "الرموز التي وصلتكِ",
@@ -103,6 +110,9 @@ export const tGifts = defineTexts({
     rule5: "للبالغات فقط. لا تشارك Apple وGoogle في هذه الهدايا.",
   },
   en: {
+    addressTaken: "This address is already confirmed on another account. Only one account per person receives gifts.",
+    changed: "The price or availability has changed. Nothing was spent: look at the updated offer.",
+    adult: "By confirming, you declare that you are 18 or over.",
     linkTitle: "My gifts",
     linkBalance: "{points} points",
     linkCodes: "Codes you already received",
@@ -153,6 +163,9 @@ export const tGifts = defineTexts({
     rule5: "Adults only. Apple and Google take no part in these gifts.",
   },
   aeb: {
+    addressTaken: "الإيمايل هذا مأكّد في كونت آخر. كونت واحد لكل واحد ياخذ الهدايا.",
+    changed: "السوم ولّا الكمّية تبدّلو. ما تصرف شي: شوف العرض الجديد.",
+    adult: "كي تأكّد، تصرّح اللي عمرك 18 سنة ولّا أكثر.",
     linkTitle: "الهدايا متاعي",
     linkBalance: "{points} نقطة",
     linkCodes: "الكودات اللي وصلوك",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { dayIn } from "../../shared/day";
+import { mailboxOf } from "../src/email-check";
 import type { MailMessage } from "../src/newsletter";
 import { createStaff, createTestApp, publishAllContents, register, type TestApp } from "./helpers";
 
@@ -66,8 +67,8 @@ async function createOffer(codes = 3, patch: object = {}): Promise<string> {
   }
   return id;
 }
-const redeem = (patient: Patient, offer: string, requestId: string = randomUUID()) =>
-  call("POST", `/v1/gifts/offers/${offer}/redeem`, { requestId }, patient.headers);
+const redeem = (patient: Patient, offer: string, requestId: string = randomUUID(), patch: object = {}) =>
+  call("POST", `/v1/gifts/offers/${offer}/redeem`, { requestId, cost: 40, adult: true, ...patch }, patient.headers);
 const gifts = async (patient: Patient, lang = "fr") =>
   (await call("GET", `/v1/gifts?lang=${lang}`, undefined, patient.headers)).json();
 
@@ -241,6 +242,58 @@ describe("gifts", () => {
     expect(view.balance).toBe(100);
     expect(view.mine[0]).toMatchObject({ status: "refunded", code: null });
     expect(view.offers.find((item: { id: string }) => item.id === offer).soldOut).toBe(true);
+  });
+});
+
+describe("holes that must stay closed", () => {
+  const confirm = async (patient: Patient) => {
+    outbox.length = 0;
+    await call("POST", "/v1/me/email/send-code", { language: "fr" }, patient.headers);
+    const code = /\b\d{6}\b/.exec(outbox[0]!.text)![0];
+    return call("POST", "/v1/me/email/verify", { code }, patient.headers);
+  };
+
+  it("knows the mailbox behind an address", () => {
+    expect(mailboxOf("No.Ur+cadeau@Gmail.com")).toBe("nour@gmail.com");
+    expect(mailboxOf("nour@googlemail.com")).toBe("nour@gmail.com");
+    expect(mailboxOf("no.ur+2@exemple.tn")).toBe("no.ur@exemple.tn");
+  });
+
+  it("confirms one account per mailbox, and frees it when the account is deleted", async () => {
+    const name = `lina${randomUUID().slice(0, 8)}`;
+    const first = await register(t, `${name}@gmail.com`);
+    const second = await register(t, `${name}+2@gmail.com`);
+    expect((await confirm(first)).statusCode).toBe(200);
+    expect((await confirm(second)).statusCode).toBe(409);
+    expect((await gifts(second)).emailVerified).toBe(false);
+    await call("DELETE", "/v1/me", { password: "motdepasse-test" }, first.headers);
+    expect((await confirm(second)).statusCode).toBe(200);
+  });
+
+  it("never charges another price than the one she accepted, nor someone who did not declare being an adult", async () => {
+    const patient = await readyPatient();
+    const offer = await createOffer(2, { cost: 60 });
+    expect((await redeem(patient, offer)).json().error).toContain("prix");
+    expect((await redeem(patient, offer, randomUUID(), { cost: 60, adult: false })).statusCode).toBe(400);
+    expect((await gifts(patient)).balance).toBe(100);
+    expect((await redeem(patient, offer, randomUUID(), { cost: 60 })).json().balance).toBe(40);
+  });
+
+  it("refuses the same code in two offers of one partner, and a change of partner once there are codes", async () => {
+    const [one, two] = [await createOffer(0), await createOffer(0)];
+    const { offers } = (await call("GET", "/v1/admin/gifts")).json();
+    const partnerOf = (id: string) => offers.find((offer: { id: string }) => offer.id === id).partnerId;
+    await call("PUT", `/v1/admin/offers/${two}`, offerBody(partnerOf(one)));
+    const add = (id: string) => call("POST", `/v1/admin/offers/${id}/codes`, { codes: ["PROMO-2027"] });
+    expect((await add(one)).json().added).toBe(1);
+    expect((await add(two)).json()).toEqual({ added: 0, ignored: 1 });
+    expect((await call("PUT", `/v1/admin/offers/${one}`, offerBody(partnerOf(two)))).statusCode).toBe(409);
+  });
+
+  it("keeps the missions working when the settings are unreadable", async () => {
+    await t.db.query("UPDATE app_settings SET value = 'abîmé' WHERE key = 'points_config'");
+    const patient = await register(t);
+    expect((await completeToday(patient, 700)).first.reward.outcome).toBeDefined();
   });
 });
 

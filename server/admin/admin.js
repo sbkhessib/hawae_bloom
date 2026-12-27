@@ -4,6 +4,7 @@ import { openForm } from "./forms.js";
 import { announcements, newsletter } from "./page-communication.js";
 import { contents } from "./page-contents.js";
 import { garden, missions } from "./page-game.js";
+import { gifts, missionPoints } from "./page-gifts.js";
 import { audit, contact, patients, team } from "./page-manage.js";
 import { overview } from "./page-overview.js";
 
@@ -14,6 +15,8 @@ const PAGES = {
   contents: { title: "Fiches médicales", render: contents, group: "Contenu de l'app" },
   missions: { title: "Missions", render: missions, group: "Contenu de l'app" },
   garden: { title: "Jardin", render: garden, group: "Contenu de l'app" },
+  points: { title: "Points des missions", render: missionPoints, admin: true, group: "Points et cadeaux" },
+  gifts: { title: "Partenaires et offres", render: gifts, admin: true, group: "Points et cadeaux" },
   patients: { title: "Comptes patientes", render: patients, admin: true, group: "Gestion" },
   team: { title: "Équipe", render: team, admin: true, group: "Gestion" },
   contact: { title: "Coordonnées", render: contact, admin: true, group: "Gestion" },

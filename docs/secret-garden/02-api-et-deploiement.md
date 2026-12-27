@@ -100,6 +100,8 @@ Toutes les routes `/v1` sauf l'authentification exigent `Authorization: Bearer <
 | POST    | `/v1/missions/:id/accept`, `/postpone`, `/skip` | Transitions de la machine à états, sans pénalité                                      |
 | POST    | `/v1/missions/:id/complete`                     | Validation (durée de lecture, quiz ou déclaration) puis tirage, avec `idempotencyKey` |
 | GET     | `/v1/rewards`                                   | Historique des récompenses et progression des collections                             |
+| GET     | `/v1/gifts`                                     | Points, offres et codes reçus ; vide tant que les cadeaux sont éteints                |
+| POST    | `/v1/gifts/offers/:id/redeem`                   | Échange des points contre un code, avec `requestId` (rejouable sans double dépense)   |
 | GET     | `/v1/academy`, `/v1/academy/:slug`              | Fiches **publiées** uniquement, filtrées selon les étapes de vie                      |
 | POST    | `/v1/events`                                    | Mesures d'usage agrégées : liste fermée d'événements, aucune donnée de santé          |
 
@@ -114,10 +116,16 @@ Les récompenses sont tirées **sur le serveur** avec la grille 60 / 25 / 12 / 3
 | `medical_reviewer` | Rédiger, relire, renvoyer, **approuver**, publier, archiver les fiches                 |
 | `analyst`          | Consulter les statistiques                                                             |
 
-Pages du tableau de bord : vue d'ensemble, informations, newsletter, fiches, missions, jardin, comptes patientes, équipe, coordonnées, journal.
+Pages du tableau de bord : vue d'ensemble, informations, newsletter, fiches, missions, jardin, points des missions, partenaires et offres, comptes patientes, équipe, coordonnées, journal.
 
 - **Informations** : textes courts affichés sur l'accueil de l'app (`GET /v1/information`, sans compte), avec dates, traductions et fiche liée.
 - **Newsletter** : chaque abonnée la reçoit dans la langue de son application (français si elle n'est pas traduite). Quatre modèles en français et en derja sont proposés dans « Partir d'un modèle » (`server/src/newsletter-templates.ts`), validés par le médecin référent le 24/12/2026. Envoyée seulement aux patientes qui l'ont activée (consentement `newsletter`, désactivé par défaut), jamais aux mineures déclarées. Lien de désinscription dans chaque e-mail. Un destinataire ne reçoit jamais deux fois le même envoi ; si le service d'e-mails ne répond plus, l'envoi se met en pause.
+- **Points et cadeaux** (administrateur seulement, **éteints par défaut**) : chaque mission rapporte un nombre de points fixe, réglable mission par mission ; la patiente les échange contre un code chez un partenaire. Règles à ne pas défaire :
+  - jamais de points liés à la rareté de l'objet, qui est tirée au sort (ce serait une loterie), ni à une réponse de santé ;
+  - l'objet reste dans le jardin ; le partenaire ne reçoit que des codes, sans nom ;
+  - ni médicament, ni laboratoire, ni complément, ni clinique parmi les partenaires ;
+  - contre la triche : durée mesurée par le serveur, maximum par jour, âge du compte, adresse e-mail confirmée (service d'e-mails indispensable), un code par patiente et par offre.
+
 - **Comptes patientes** : recherche par adresse exacte, sans liste ni étapes de vie. Chaque recherche est journalisée.
 - **Non modifiable ici** : noms et dessins des objets, traductions des missions et guide semaine par semaine, intégrés à l'app.
 - **Fiches modifiées ici et mises à jour de l'app** : une version écrite dans le panneau prend le numéro suivant. Si une mise à jour apporte une fiche avec un numéro déjà pris, elle n'est pas ajoutée : donnez-lui un numéro supérieur dans `shared/catalog`.

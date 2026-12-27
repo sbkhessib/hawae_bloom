@@ -13,6 +13,7 @@ import { validateRewardConfig } from "../../shared/rewards/engine";
 import { AGE_RANGES, LIFE_STAGES, MISSION_CATEGORIES, RARITIES, SENSITIVE_TOPICS } from "../../shared/types";
 import { adminRoutes } from "./admin-routes";
 import { dashboardRoutes, publicRoutes } from "./dashboard-routes";
+import { giftAdminRoutes, giftRoutes } from "./gift-routes";
 import { createSender, NEWSLETTER_LANGUAGES, type Mailer, type NewsletterLanguage } from "./newsletter";
 import { checkTwoFactor, startTwoFactor } from "./two-factor";
 import {
@@ -478,6 +479,16 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
         "SELECT idempotency_key, source, reward_type, object_slug, rarity, created_at FROM reward_transactions WHERE user_id = $1 ORDER BY created_at",
         [user.id],
       ),
+      points: await db.query(
+        "SELECT kind, amount, mission_slug, created_at FROM point_transactions WHERE user_id = $1 ORDER BY created_at",
+        [user.id],
+      ),
+      gifts: await db.query(
+        `SELECT o.texts->'fr'->>'title' AS title, p.name AS partner, r.cost, r.status, r.created_at
+         FROM redemptions r JOIN offers o ON o.id = r.offer_id JOIN partners p ON p.id = o.partner_id
+         WHERE r.user_id = $1 ORDER BY r.created_at`,
+        [user.id],
+      ),
     };
   });
 
@@ -642,7 +653,7 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
     // `.strict()`: a proof can never carry a health value (mood, symptom, date…).
     const body = parse(z.object({ proof }).strict(), request.body);
     const result = await db.transaction((tx) => completeMission(tx, config, user.id, id, body.proof));
-    return { mission: await missionView(db, result.row), reward: result.reward };
+    return { mission: await missionView(db, result.row), reward: result.reward, points: result.points };
   });
 
   app.get("/v1/rewards", { preHandler: auth }, async (request) => {
@@ -742,6 +753,8 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
 
   const sender = context.mailer ? createSender(db, config, context.mailer) : null;
   await app.register(publicRoutes, { context });
+  await app.register(giftRoutes, { context });
+  await app.register(giftAdminRoutes, { context });
   await app.register(dashboardRoutes, { context, sender });
   if (sender) {
     // Finishes a newsletter interrupted by a restart.

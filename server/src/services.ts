@@ -35,6 +35,7 @@ import type {
 import { loadCurrentContents, loadMissions, loadObjects, loadRewardConfig } from "./catalog";
 import type { ServerConfig } from "./config";
 import type { Queryable } from "./db";
+import { awardMissionPoints, loadMissionPoints, loadPointsConfig, pointsGiven, pointsOf } from "./points";
 
 export class HttpError extends Error {
   constructor(
@@ -431,7 +432,16 @@ export async function missionView(db: Queryable, row: UserMissionRow) {
 export async function missionViews(db: Queryable, rows: UserMissionRow[]) {
   const contents = await loadCurrentContents(db);
   const missions = new Map((await loadMissions(db)).map((mission) => [mission.slug, mission]));
-  return rows.map((row) => toMissionView(row, missions.get(row.mission_slug)!, contents));
+  const points = await loadPointsConfig(db);
+  const custom = points.enabled ? await loadMissionPoints(db) : null;
+  return rows.map((row) => {
+    const mission = missions.get(row.mission_slug)!;
+    // Present only when the points are switched on: the app shows nothing otherwise.
+    return {
+      ...toMissionView(row, mission, contents),
+      ...(custom ? { points: pointsOf(mission, points, custom) } : {}),
+    };
+  });
 }
 
 function toMissionView(row: UserMissionRow, mission: Mission, contents: ReadonlyMap<string, EducationContent>) {
@@ -593,7 +603,7 @@ export async function completeMission(
     const reward = await grantReward(tx, config, userId, `mission:${row.id}`, "mission", () => {
       throw new HttpError(500, "Récompense manquante");
     });
-    return { row, reward };
+    return { row, reward, points: await pointsGiven(tx, userId, row.id) };
   }
   if (isTerminal(row.state)) throw new HttpError(409, "Mission déjà clôturée");
   const mission = (await loadMissions(tx)).find((entry) => entry.slug === row.mission_slug);
@@ -619,5 +629,5 @@ export async function completeMission(
       opened.version,
     ]);
   await countMetric(tx, "mission_completed", mission.category);
-  return { row: completed, reward };
+  return { row: completed, reward, points: await awardMissionPoints(tx, userId, completed, mission) };
 }

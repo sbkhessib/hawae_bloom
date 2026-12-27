@@ -47,6 +47,8 @@ export type MissionView = {
   offeredOn: string;
   mission: PublicMission;
   content: { slug: string; version: number; title: string; status: string; reviewDueAt: string } | null;
+  /** Points it earns; absent while the points are switched off. */
+  points?: number;
 };
 
 export type GrantedReward = {
@@ -54,6 +56,8 @@ export type GrantedReward = {
   outcome: RewardOutcome;
   alreadyGranted: boolean;
   createdAt: string;
+  /** Points earned with it (0 or absent when the points are switched off). */
+  points?: number;
 };
 
 export type BloomProfile = {
@@ -291,19 +295,23 @@ export function BloomProvider({ children }: { children: ReactNode }) {
   const completeMission = useCallback(
     async (id: string, proof: CompletionProof) => {
       try {
-        const result = await api<{ mission: MissionView; reward: GrantedReward }>(`/v1/missions/${id}/complete`, {
-          method: "POST",
-          body: { proof },
-        });
+        const result = await api<{ mission: MissionView; reward: GrantedReward; points?: number }>(
+          `/v1/missions/${id}/complete`,
+          {
+            method: "POST",
+            body: { proof },
+          },
+        );
+        const reward = { ...result.reward, points: result.points };
         update({
-          lastReward: result.reward,
+          lastReward: reward,
           today: cacheRef.current.today?.id === id ? result.mission : cacheRef.current.today,
         });
         // Pending moves first: the fresh garden then contains them and the new reward.
         await flushQueue().catch(() => undefined);
         const snapshot = await api<GardenSnapshot>("/v1/garden");
         if (!cacheRef.current.queue.length) update({ snapshot });
-        return result.reward;
+        return reward;
       } catch (error) {
         return handleError(error);
       }

@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ContentReader, ScreenHeader } from "@/components/content-reader";
 import { CATEGORY_LABELS } from "@/components/life-stage-settings";
+import { GiftsLink } from "@/components/gifts-link";
 import { Card, DecorativeBackdrop, Page } from "@/components/ui";
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import type { EducationContent } from "@/shared/types";
@@ -13,6 +14,7 @@ import { useBloom, type GrantedReward, type MissionView } from "@/src/state/bloo
 import { colors } from "@/src/theme/colors";
 import { RARITY_COLORS, rarityLabel } from "@/components/garden/rarity";
 import { DATE_LOCALE } from "@/src/i18n/core";
+import { tGifts } from "@/src/i18n/texts/gifts";
 import { tBloom as t } from "@/src/i18n/texts/bloom";
 import { objectDescription, objectName } from "@/src/i18n/texts/catalog";
 import { academyContentPath } from "@/src/lib/academy";
@@ -125,6 +127,8 @@ export default function MissionsScreen() {
         </Pressable>
       ) : null}
 
+      <GiftsLink refreshKey={reward?.idempotencyKey} />
+
       <Text style={styles.note}>{t("optionalNote")}</Text>
 
       <Text style={styles.sectionLabel}>{t("historyLabel")}</Text>
@@ -207,6 +211,7 @@ function ActiveMission({
   return (
     <Card>
       <Text style={styles.category}>{CATEGORY_LABELS[view.mission.category]}</Text>
+      {view.points ? <Text style={styles.points}>{tGifts("missionPoints", { points: view.points })}</Text> : null}
       <Text style={styles.missionTitle}>{view.mission.title}</Text>
       <Text style={styles.objective}>{view.mission.objective}</Text>
 
@@ -321,6 +326,7 @@ function RewardReveal({ reward, onClose }: { reward: GrantedReward; onClose: () 
           <Text style={styles.rewardText}>{t("rewardAcademy")}</Text>
         </>
       )}
+      {reward.points ? <Text style={styles.points}>{tGifts("earned", { points: reward.points })}</Text> : null}
       <View style={styles.actionRow}>
         <Pressable
           accessibilityRole="button"
@@ -354,6 +360,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   category: { color: colors.roseDeep, fontSize: 13, fontWeight: "900", textTransform: "uppercase", letterSpacing: 0.5 },
+  points: { marginTop: 6, color: colors.roseDeep, fontSize: 15, lineHeight: 21, fontWeight: "900" },
   missionTitle: { marginTop: 4, color: colors.ink, fontSize: 20, lineHeight: 26, fontWeight: "900" },
   objective: { marginTop: 6, color: colors.inkSoft, fontSize: 14, lineHeight: 21 },
   actions: { marginTop: 18, gap: 8 },

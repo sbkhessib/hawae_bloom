@@ -7,7 +7,7 @@
  * Changing the content in a way that matters to patients requires a new
  * PRIVACY_POLICY_VERSION: patients are then asked to accept it again.
  */
-export const PRIVACY_POLICY_VERSION = "2026-12-26";
+export const PRIVACY_POLICY_VERSION = "2026-12-27";
 
 export type PolicySection = { title: string; paragraphs: string[] };
 
@@ -24,6 +24,7 @@ export const PRIVACY_POLICY: PolicySection[] = [
       "Votre prénom, votre adresse e-mail et un mot de passe (enregistré sous forme chiffrée, jamais en clair).",
       "Des données de santé que vous saisissez : dates de règles, contraception, grossesse, parcours de PMA, symptômes, mesures (poids, tension, glycémie, dosages hormonaux), journaux de grossesse, de post-partum et de ménopause, rappels de médicaments et d’examens, rendez-vous, dossier (groupe sanguin, allergies, antécédents, traitements), notes et documents joints.",
       "Pour le jardin Bloom : votre jardin, vos missions et vos récompenses, et, seulement si vous l’activez, les étapes de vie que vous choisissez (par exemple « grossesse ») pour adapter les missions.",
+      "Si les cadeaux sont ouverts dans l’application : vos points et les cadeaux que vous avez choisis, enregistrés sur le serveur du jardin. Le partenaire voit seulement le code que vous lui montrez : nous ne lui donnons ni votre nom, ni votre adresse, ni aucune information de santé. Vos points ne dépendent jamais de vos réponses de santé.",
       "Si vous utilisez le carnet bébé ou les outils grossesse : la date de naissance de votre enfant, ses tétées, ses couches et ses vaccins, les mouvements ressentis et les contractions. Comme vos autres données de santé, elles restent uniquement sur ce téléphone.",
       "Si vous utilisez les outils de santé intime : les sujets qui vous préoccupent, vos questions et vos notes pour la consultation, vos articles favoris, et vos notes dans « Le chemin du jasmin ». Ces données restent uniquement sur ce téléphone. Les situations urgentes que vous cochez ne sont jamais enregistrées.",
       "Si vous reliez une montre ou une bague connectée : votre sommeil, votre température de nuit, votre cœur au repos, vos pas et vos dates de règles, lus dans Apple Santé ou Santé Connect avec votre autorisation, donnée par donnée. L’application les affiche sans en garder de copie et sans les envoyer à un serveur, et n’écrit rien dans Apple Santé ou Santé Connect. Si vous créez un résumé PDF pour votre médecin, vous choisissez vous-même le destinataire et l’application d’envoi. Une date de règles n’est ajoutée à votre calendrier que si vous l’acceptez. Vous pouvez arrêter à tout moment dans l’application ou dans les réglages du téléphone.",

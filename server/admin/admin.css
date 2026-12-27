@@ -564,3 +564,15 @@ fieldset {
     margin-bottom: 12px;
   }
 }
+
+input.points {
+  width: 6.5rem;
+  text-align: end;
+}
+.toolbar.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 0.6rem;
+  background: var(--cream);
+}

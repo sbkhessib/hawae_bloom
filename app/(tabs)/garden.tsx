@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { GardenView } from "@/components/garden/garden-view";
 import { RARITY_COLORS, rarityLabel } from "@/components/garden/rarity";
 import { MascotCompanion } from "@/components/mascot";
+import { GiftsLink } from "@/components/gifts-link";
 import { Card, DecorativeBackdrop, Eyebrow, Page } from "@/components/ui";
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import { growthStage, ZONES, type GardenOperation, type Rotation } from "@/shared/garden/engine";
@@ -269,6 +270,7 @@ export default function GardenScreen() {
             />
             <LinkCard icon="school-outline" title={t("linkAcademy")} text={t("linkAcademyText")} href="/academy" />
           </View>
+          <GiftsLink />
         </ScrollView>
       </SafeAreaView>
     </Page>

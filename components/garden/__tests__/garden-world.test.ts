@@ -159,6 +159,33 @@ describe("camera", () => {
     }
   });
 
+  it("slides the view up while a card covers the bottom, then puts it back", () => {
+    const camera = new GardenCamera();
+    const view = new PerspectiveCamera(48, 0.5);
+    const run = () => {
+      for (let frame = 0; frame < 200; frame += 1)
+        camera.step(view, 1 / 60, () => 0, false, { width: 400, height: 800 });
+    };
+    camera.cover(0.5);
+    run();
+    expect(view.view!.offsetY).toBeCloseTo(200, 0);
+    camera.cover(0);
+    run();
+    expect(view.view?.enabled ?? false).toBe(false);
+  });
+
+  it("walks around the objects, never through them", () => {
+    const camera = new GardenCamera();
+    camera.obstacles = [{ x: 0, z: 3, radius: 0.5 }];
+    camera.setMode("walk");
+    for (let step = 0; step < 24; step += 1) {
+      camera.pan(0.15, step % 2 ? 0.3 : -0.2);
+      camera.rotate(0.3);
+      const { position } = settle(camera, () => 0);
+      expect(Math.hypot(position.x, position.z - 3)).toBeGreaterThan(1.2);
+    }
+  });
+
   it("turns all the way round, slows down gently and comes back by the shortest way", () => {
     const camera = new GardenCamera();
     camera.rotate(Math.PI * 5);

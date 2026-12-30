@@ -68,6 +68,7 @@ function render(code, answer) {
     );
   }
   $("result").replaceChildren(...parts);
+  $("result").className = "phone-card";
 }
 
 async function run(action) {
@@ -76,6 +77,7 @@ async function run(action) {
     await action();
   } catch (error) {
     $("result").replaceChildren();
+    $("result").className = "";
     $("error").textContent = error.message;
   }
 }

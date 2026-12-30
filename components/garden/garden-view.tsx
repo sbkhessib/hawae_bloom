@@ -41,8 +41,8 @@ class ThreeDBoundary extends Component<{ children: ReactNode; onError: () => voi
     return { failed: true };
   }
   componentDidCatch(error: unknown) {
-    // In development, show why the 3D view fell back to the plan view.
-    if (__DEV__) console.error("Jardin 3D indisponible, passage en vue plan :", error);
+    // Says why the 3D view fell back to the plan (nothing about the patient).
+    console.warn("Jardin 3D indisponible, passage en vue plan :", error instanceof Error ? error.message : error);
     this.props.onError();
   }
   render() {
@@ -63,7 +63,7 @@ function useOnScreen() {
 
 export function GardenView(props: Props) {
   const { compact = false, onLoaded, onFallback, settings } = props;
-  const [failed, setFailed] = useState(!isThreeDSupported());
+  const [failed, setFailed] = useState(() => !isThreeDSupported());
   const [started] = useState(() => Date.now());
   const [own] = useState(() => {
     const camera = new GardenCamera();

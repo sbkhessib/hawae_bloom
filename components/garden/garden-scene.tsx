@@ -113,8 +113,13 @@ export function GardenSceneContent(props: SceneProps) {
     if (fresh.length && fresh.length < 4 && animate) setBorn(new Map(fresh.map((id) => [id, clock.elapsedTime])));
   }, [garden.items, clock, animate]);
 
+  useEffect(() => {
+    rig.obstacles = boxes
+      .filter(({ min, max }) => max[1] - min[1] > 0.7)
+      .map(({ min, max }) => ({ x: (min[0] + max[0]) / 2, z: (min[2] + max[2]) / 2, radius: (max[0] - min[0]) / 2 }));
+  }, [rig, boxes]);
   useFrame((_, delta) => {
-    rig.step(view, delta, land.height, props.reduceMotion);
+    rig.step(view, delta, land.height, props.reduceMotion, size);
   });
 
   // The gestures layer asks what is under the finger.

@@ -617,3 +617,9 @@ input.points {
   font-weight: 700;
   text-align: center;
 }
+
+/* Till page of the partners */
+#till form,
+#result {
+  margin-bottom: 16px;
+}

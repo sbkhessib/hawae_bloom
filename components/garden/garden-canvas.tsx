@@ -19,12 +19,18 @@ export function GardenCanvas(props: SceneProps) {
   );
 }
 
+let supported: boolean | null = null;
+
+/** Tried once: a browser allows only a few 3D contexts, and closes the oldest ones. */
 export function isThreeDSupported(): boolean {
   if (typeof document === "undefined") return false;
+  if (supported !== null) return supported;
   try {
-    const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2"));
+    const context = document.createElement("canvas").getContext("webgl2");
+    supported = Boolean(context);
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
-    return false;
+    supported = false;
   }
+  return supported;
 }

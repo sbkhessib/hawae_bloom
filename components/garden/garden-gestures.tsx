@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { StyleSheet, View, type GestureResponderEvent, type ViewProps } from "react-native";
+import { Platform, StyleSheet, View, type GestureResponderEvent, type ViewProps, type ViewStyle } from "react-native";
 import { tGarden as t } from "@/src/i18n/texts/garden";
 import type { GardenCamera } from "./garden-camera";
 
@@ -42,6 +42,9 @@ export function applyTouches(camera: GardenCamera, from: Touches, to: Touches, h
     camera.pan(0, dy * units * 2.2);
   } else camera.rotate(-dx * 0.0062, -dy * 0.0046);
 }
+
+/** Web only: two fingers zoom the garden, not the page. */
+const NO_PAGE_ZOOM = (Platform.OS === "web" ? { touchAction: "none" } : null) as ViewStyle | null;
 
 export function GardenGestures({ camera, onSettle }: { camera: GardenCamera; onSettle: () => void }) {
   const size = useRef({ width: 1, height: 1 });
@@ -123,5 +126,5 @@ export function GardenGestures({ camera, onSettle }: { camera: GardenCamera; onS
       onSettle();
     },
   } as ViewProps;
-  return <View style={StyleSheet.absoluteFill} {...handlers} {...wheel} />;
+  return <View style={[StyleSheet.absoluteFill, NO_PAGE_ZOOM]} {...handlers} {...wheel} />;
 }

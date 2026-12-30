@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { PHASES, type AmbiencePhase } from "@/components/garden/garden-ambience";
 import type { QualityChoice } from "@/components/garden/garden-quality";
 import { getLocalValue, setLocalValue } from "./local-storage";
@@ -57,7 +57,8 @@ export function useGardenSettings() {
     void (async () => {
       const saved = readSettings(await getLocalValue(SETTINGS_KEY).catch(() => null));
       // The plan is read cell by cell by a screen reader, the 3D view cannot be.
-      const spoken = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
+      // (A browser cannot tell, and always answers yes.)
+      const spoken = Platform.OS !== "web" && (await AccessibilityInfo.isScreenReaderEnabled().catch(() => false));
       if (current) setSettings((value) => ({ ...value, ...(spoken ? { mode: "2d" as const } : {}), ...saved }));
     })();
     AccessibilityInfo.isReduceMotionEnabled()

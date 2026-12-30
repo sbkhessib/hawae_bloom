@@ -176,7 +176,10 @@ function LivingGarden({ snapshot }: { snapshot: NonNullable<ReturnType<typeof us
 
   const onSelectItem = useCallback(
     (id: string | null) => {
-      if (immersed) return setImmersed(false);
+      if (immersed) {
+        setMessage("");
+        return setImmersed(false);
+      }
       setViewedSlug(null);
       setPanel(null);
       setSelectedItemId(id);
@@ -221,6 +224,11 @@ function LivingGarden({ snapshot }: { snapshot: NonNullable<ReturnType<typeof us
   );
   const sheetHeight = Math.round(height * 0.5);
   const plain = settings.mode === "2d";
+  // The chosen object stays visible above its card.
+  const covered = !immersed && !placing && Boolean(shownObject);
+  useEffect(() => {
+    camera.cover(covered ? 0.5 : 0);
+  }, [camera, covered]);
 
   return (
     <View style={styles.full}>
@@ -273,7 +281,7 @@ function LivingGarden({ snapshot }: { snapshot: NonNullable<ReturnType<typeof us
               }}
             />
           </View>
-          <View pointerEvents="box-none" style={styles.side}>
+          <View pointerEvents="box-none" style={[styles.side, { top: insets.top + 64 }]}>
             <RoundButton
               icon="options-outline"
               label={t("settings")}
@@ -730,7 +738,7 @@ const styles = StyleSheet.create({
   notice: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   noticeText: { flex: 1, color: colors.inkSoft, fontSize: 14, lineHeight: 20 },
   loading: { padding: 30, alignItems: "center", gap: 10 },
-  stats: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  stats: { marginTop: 12, flexDirection: "row", gap: 8, marginBottom: 12 },
   stat: {
     flex: 1,
     paddingVertical: 12,
@@ -816,7 +824,7 @@ const styles = StyleSheet.create({
   full: { flex: 1, backgroundColor: "#EAF1EA" },
   hud: { ...StyleSheet.absoluteFill, paddingHorizontal: 12, paddingBottom: 10 },
   top: { flexDirection: "row", alignItems: "center", gap: 8 },
-  side: { marginTop: 10, gap: 8, alignSelf: "flex-end" },
+  side: { position: "absolute", end: 12, gap: 8 },
   pill: {
     minHeight: 46,
     paddingHorizontal: 15,

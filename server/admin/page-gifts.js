@@ -1,5 +1,5 @@
 import { act, api, append, badge, button, date, el, inDays, label, plural, table } from "./core.js";
-import { openForm } from "./forms.js";
+import { openForm, openView } from "./forms.js";
 
 const CATEGORIES = [
   ["beauty", "Maquillage et beauté"],
@@ -10,16 +10,27 @@ const CATEGORIES = [
   ["family", "Bébé et famille"],
   ["leisure", "Loisirs et sorties"],
 ];
+const KINDS = [
+  ["gift", "Cadeau"],
+  ["coupon", "Réduction"],
+  ["experience", "Expérience bien-être"],
+  ["service", "Service"],
+];
+const BADGES = [
+  ["star", "Petite étoile dorée"],
+  ["gift", "Petit cadeau"],
+  ["halo", "Halo au sol"],
+];
 const categoryName = (value) => CATEGORIES.find(([id]) => id === value)?.[1] ?? value;
 const points = (value) => plural(value, "point");
 const saveConfig = (config) => api("/v1/admin/gifts/config", { method: "PUT", body: config });
 
 /** On or off, and what is still missing before opening. */
 function stateCard(data, reload) {
-  const { config, mailReady, offers, totals } = data;
-  const open = offers.filter((offer) => offer.status === "published" && offer.available > 0 && offer.partnerActive);
+  const { config, mailReady, totals } = data;
+  const running = data.campaigns.filter(({ status, endsOn }) => status === "published" && endsOn >= inDays(0));
   const missing = [
-    open.length ? null : "aucune offre publiée avec des codes",
+    running.length ? null : "aucune campagne active : les objets du jardin ne porteront aucun avantage",
     mailReady
       ? null
       : "le service d'e-mails n'est pas branché : les patientes ne pourront pas confirmer leur adresse, donc aucun cadeau ne partira",
@@ -101,6 +112,8 @@ export async function missionPoints(root, reload) {
       step: 1,
       class: "points",
       placeholder: config.defaults[mission.type],
+      disabled: mission.locked,
+      title: mission.locked ? "Mission liée à une étape de vie ou à un sujet sensible : points de son type" : null,
       "aria-label": `Points pour ${mission.title}`,
       oninput: refresh,
     });
@@ -169,7 +182,7 @@ export async function missionPoints(root, reload) {
     el(
       "p",
       { class: "muted" },
-      "Case vide : la mission suit le réglage de son type, écrit en gris. Zéro : elle ne rapporte aucun point.",
+      "Case vide : la mission suit le réglage de son type, écrit en gris. Zéro : elle ne rapporte aucun point. Les missions liées à une étape de vie ou à un sujet sensible gardent toujours les points de leur type : la partie commerciale ne doit rien savoir de la santé.",
     ),
     el("div", { class: "toolbar sticky" }, save),
     table(
@@ -259,16 +272,44 @@ export async function gifts(root, reload) {
         },
         { name: "tnDescription", label: "Description en tunisien", type: "textarea", rows: 3, maxlength: 600 },
         { name: "tnConditions", label: "Conditions en tunisien", type: "textarea", rows: 2, maxlength: 600 },
+        { name: "kind", label: "Nature", type: "select", required: true, options: KINDS },
         {
           name: "cost",
           label: "Prix en points",
           type: "number",
           required: true,
+          min: 0,
+          max: 100000,
+          hint: `Zéro : avoir débloqué l'objet suffit. Au mieux, une patiente gagne ${points(config.dailyMax)} par jour.`,
+        },
+        {
+          name: "mode",
+          label: "Codes",
+          type: "select",
+          required: true,
+          options: [
+            ["unique", "Un code différent par patiente (conseillé)"],
+            ["shared", "Le même code pour toutes, en quantité limitée"],
+          ],
+        },
+        {
+          name: "sharedCode",
+          label: "Code partagé",
+          required: true,
+          maxlength: 40,
+          hint: "Lettres, chiffres et tirets. Le partenaire doit compter lui-même les utilisations.",
+          showIf: (values) => values.mode === "shared",
+        },
+        {
+          name: "quota",
+          label: "Quantité",
+          type: "number",
+          required: true,
           min: 1,
           max: 100000,
-          hint: `Au mieux, une patiente gagne ${points(config.dailyMax)} par jour.`,
+          showIf: (values) => values.mode === "shared",
         },
-        { name: "perUser", label: "Nombre maximal par patiente", type: "number", required: true, min: 1, max: 20 },
+        { name: "showQr", label: "Afficher aussi un QR code, si le partenaire le scanne", type: "checkbox" },
         { name: "startsOn", label: "Visible à partir du", type: "date", required: true },
         { name: "endsOn", label: "Jusqu'au", type: "date", required: true },
         {
@@ -286,8 +327,9 @@ export async function gifts(root, reload) {
             tnTitle: offer.texts.aeb?.title,
             tnDescription: offer.texts.aeb?.description,
             tnConditions: offer.texts.aeb?.conditions,
+            mode: offer.sharedCode ? "shared" : "unique",
           }
-        : { perUser: 1, startsOn: inDays(0), endsOn: inDays(30), validUntil: inDays(60), cost: 100 },
+        : { kind: "gift", mode: "unique", startsOn: inDays(0), endsOn: inDays(30), validUntil: inDays(60), cost: 100 },
       submit: async (values) => {
         if (Boolean(values.tnTitle) !== Boolean(values.tnDescription))
           throw new Error("En tunisien, écrivez le titre et la description, ou aucun des deux.");
@@ -310,14 +352,21 @@ export async function gifts(root, reload) {
                   }
                 : {}),
             },
+            kind: values.kind,
             cost: values.cost,
-            perUser: values.perUser,
+            sharedCode: values.mode === "shared" ? values.sharedCode : null,
+            quota: values.mode === "shared" ? values.quota : null,
+            showQr: values.showQr,
             startsOn: values.startsOn,
             endsOn: values.endsOn,
             validUntil: values.validUntil,
           },
         });
-        await reload(offer ? "Offre enregistrée." : "Brouillon enregistré. Ajoutez des codes, puis publiez.");
+        await reload(
+          offer
+            ? "Offre enregistrée."
+            : "Brouillon enregistré. Ajoutez des codes si besoin, publiez, puis liez l'offre à un objet dans « Campagnes du jardin ».",
+        );
       },
     });
   };
@@ -409,14 +458,15 @@ export async function gifts(root, reload) {
     if (offer.endsOn < inDays(0)) return ["archived", "Terminée"];
     if (offer.startsOn > inDays(0)) return ["approved", "Programmée"];
     if (!offer.available) return ["alert", "Plus de codes"];
-    return ["published", config.enabled ? "Visible" : "Prête"];
+    if (!offer.campaigns) return ["approved", "Sans objet lié"];
+    return ["published", config.enabled ? "Dans le jardin" : "Prête"];
   };
 
   append(root, [
     el(
       "p",
       { class: "lead" },
-      "Ce que les patientes peuvent recevoir avec leurs points. Elles gardent toujours les objets de leur jardin.",
+      "Une offre n'apparaît dans l'app que liée à un objet du jardin, dans « Campagnes du jardin ».",
     ),
     stateCard(data, reload),
     el("h2", {}, "Offres"),
@@ -449,10 +499,12 @@ export async function gifts(root, reload) {
                 "ghost",
               )
             : button("Publier", () => setStatus(offer, "published", "Offre publiée.")),
-          button("Ajouter des codes", () => addCodes(offer), "ghost"),
-          offer.codes ? button("Liste pour le partenaire", () => download(offer), "ghost") : null,
+          offer.sharedCode ? null : button("Ajouter des codes", () => addCodes(offer), "ghost"),
+          offer.codes && !offer.sharedCode ? button("Liste pour le partenaire", () => download(offer), "ghost") : null,
           button("Modifier", () => editOffer(offer), "ghost"),
-          offer.codes > offer.available ? button("Annuler un cadeau", () => refund(offer), "ghost") : null,
+          offer.codes > offer.available && !offer.sharedCode
+            ? button("Annuler un cadeau", () => refund(offer), "ghost")
+            : null,
         ],
       ]),
       "Aucune offre pour l'instant.",
@@ -486,6 +538,200 @@ export async function gifts(root, reload) {
         ],
       ]),
       "Aucun partenaire pour l'instant.",
+    ),
+  ]);
+}
+
+// ---------------------------------------------------------------- Campaigns: an object and its advantage
+const few = (value) => (value === null ? "moins de 5" : String(value));
+
+export async function campaigns(root, reload) {
+  const data = await api("/v1/admin/gifts");
+  const { objects, offers, config } = data;
+  const objectOf = (slug) => objects.find((object) => object.slug === slug);
+  const offerOf = (id) => offers.find((offer) => offer.id === id);
+  const objectOptions = objects
+    .map((object) => [object.slug, `${object.name} (${label("rarity", object.rarity).toLowerCase()})`])
+    .sort((a, b) => a[1].localeCompare(b[1], "fr"));
+
+  /** What the patient sees when she touches the object, before and after the goal. */
+  const preview = (campaign) => {
+    const object = objectOf(campaign.objectSlug);
+    const offer = offerOf(campaign.offerId);
+    const card = (unlocked) =>
+      el(
+        "div",
+        { class: "phone-card" },
+        el("p", { class: "rarity" }, object ? label("rarity", object.rarity) : ""),
+        el("h3", {}, object?.name ?? campaign.objectSlug),
+        el("p", {}, object?.description ?? ""),
+        campaign.points
+          ? el(
+              "p",
+              { class: "gold" },
+              `★ ${unlocked ? `${points(campaign.points)} reçus avec cet objet` : `Donne ${points(campaign.points)}`}`,
+            )
+          : null,
+        unlocked ? null : el("p", { class: "muted" }, `Missions terminées : 0 sur ${campaign.goal}`),
+        offer
+          ? [
+              el("p", { class: "partner" }, "Avantage partenaire"),
+              el("p", { class: "muted" }, `Contenu sponsorisé par ${offer.partner}`),
+              el("strong", {}, offer.texts.fr.title),
+              el("p", {}, offer.texts.fr.description),
+              offer.texts.fr.conditions
+                ? el("p", { class: "muted" }, `Conditions : ${offer.texts.fr.conditions}`)
+                : null,
+              el("p", { class: "muted" }, offer.cost ? `Coûte ${points(offer.cost)}` : "Compris avec l'objet"),
+              unlocked ? el("p", { class: "fake-button" }, "Récupérer l'avantage") : null,
+            ]
+          : null,
+        el("p", { class: "muted" }, "C'est facultatif : l'objet reste à elle dans tous les cas."),
+      );
+    openView(
+      `Aperçu : ${campaign.name}`,
+      el(
+        "p",
+        { class: "muted" },
+        "La fiche s'ouvre quand la patiente touche l'objet dans son jardin. L'offre est repliée au départ : elle choisit de la lire.",
+      ),
+      el(
+        "div",
+        { class: "phone-pair" },
+        el("div", {}, el("p", { class: "muted" }, "Avant l'objectif"), card(false)),
+        el("div", {}, el("p", { class: "muted" }, "Objet débloqué, offre ouverte"), card(true)),
+      ),
+    );
+  };
+
+  const edit = (campaign) =>
+    openForm({
+      title: campaign ? "Modifier la campagne" : "Nouvelle campagne",
+      intro:
+        "Elle donne un avantage à un objet du jardin. Pendant la campagne, cet objet ne se gagne plus au hasard : toutes les patientes l'obtiennent après le même nombre de missions.",
+      fields: [
+        {
+          name: "name",
+          label: "Nom de la campagne",
+          required: true,
+          minlength: 3,
+          maxlength: 80,
+          hint: "Pour l'équipe seulement.",
+        },
+        { name: "objectSlug", label: "Objet du jardin", type: "select", required: true, options: objectOptions },
+        {
+          name: "offerId",
+          label: "Offre du partenaire",
+          type: "select",
+          options: [
+            ["", "Aucune, seulement des points"],
+            ...offers
+              .filter((offer) => offer.status !== "archived" || offer.id === campaign?.offerId)
+              .map((offer) => [offer.id, `${offer.texts.fr.title}, ${offer.partner}`]),
+          ],
+        },
+        {
+          name: "points",
+          label: "Points donnés avec l'objet",
+          type: "number",
+          required: true,
+          min: 0,
+          max: 1000,
+          hint: "Donnés une seule fois, au moment où l'objet est débloqué.",
+        },
+        {
+          name: "goal",
+          label: "Missions à terminer pendant la campagne",
+          type: "number",
+          required: true,
+          min: 1,
+          max: 60,
+          hint: "Une patiente peut faire une mission par jour, et trois de plus par semaine.",
+        },
+        { name: "badge", label: "Marque discrète dans le jardin", type: "select", required: true, options: BADGES },
+        { name: "startsOn", label: "Du", type: "date", required: true },
+        { name: "endsOn", label: "Au", type: "date", required: true },
+      ],
+      values: campaign
+        ? { ...campaign, offerId: campaign.offerId ?? "" }
+        : { points: 0, goal: 5, badge: "star", startsOn: inDays(0), endsOn: inDays(30) },
+      submit: async (values) => {
+        await api(`/v1/admin/campaigns${campaign ? `/${campaign.id}` : ""}`, {
+          method: campaign ? "PUT" : "POST",
+          body: { ...values, offerId: values.offerId || null },
+        });
+        await reload(
+          campaign ? "Campagne enregistrée." : "Campagne enregistrée en brouillon. Regardez l'aperçu, puis activez-la.",
+        );
+      },
+    });
+
+  const setStatus = (campaign, status, done) =>
+    act(() => api(`/v1/admin/campaigns/${campaign.id}/status`, { method: "POST", body: { status } }), done, reload);
+  const stateOf = (campaign) => {
+    if (campaign.status === "draft") return ["draft", "Brouillon"];
+    if (campaign.status === "paused") return ["archived", "En pause"];
+    if (campaign.endsOn < inDays(0)) return ["archived", "Terminée"];
+    if (campaign.startsOn > inDays(0)) return ["approved", "Programmée"];
+    const offer = offerOf(campaign.offerId);
+    if (offer && (!offer.available || offer.status !== "published" || !offer.partnerActive))
+      return ["alert", offer.available ? "Offre arrêtée" : "Plus de codes"];
+    return ["published", config.enabled ? "Active" : "Prête"];
+  };
+
+  append(root, [
+    el(
+      "p",
+      { class: "lead" },
+      "Une campagne relie un objet du Jardin secret à des points, à l'offre d'un partenaire, ou aux deux. Quand elle se termine, les patientes gardent l'objet.",
+    ),
+    stateCard(data, reload),
+    el("div", { class: "toolbar" }, el("button", { type: "button", onclick: () => edit() }, "Créer une campagne")),
+    table(
+      ["Campagne", "Avantage", "Objectif", "Résultats", "État", "Actions"],
+      data.campaigns.map((campaign) => {
+        const offer = offerOf(campaign.offerId);
+        return [
+          [
+            el("strong", {}, objectOf(campaign.objectSlug)?.name ?? campaign.objectSlug),
+            el("div", { class: "muted" }, campaign.name),
+            el("div", { class: "muted" }, `${date(campaign.startsOn)} au ${date(campaign.endsOn)}`),
+          ],
+          [
+            campaign.points ? el("div", {}, points(campaign.points)) : null,
+            offer ? el("div", {}, `${offer.texts.fr.title}, ${offer.partner}`) : null,
+          ],
+          plural(campaign.goal, "mission"),
+          [
+            el("div", {}, `Débloqué : ${few(campaign.unlocked)}`),
+            offer
+              ? [
+                  el("div", {}, `Offre lue : ${few(campaign.viewed)}`),
+                  el("div", {}, `Récupérée : ${few(campaign.claimed)}`),
+                  el("div", {}, `Utilisée : ${few(campaign.used)}`),
+                ]
+              : null,
+          ],
+          badge(...stateOf(campaign)),
+          [
+            campaign.status === "published"
+              ? button(
+                  "Mettre en pause",
+                  () => setStatus(campaign, "paused", "Campagne en pause. Les objets restent dans les jardins."),
+                  "ghost",
+                )
+              : button("Activer", () => setStatus(campaign, "published", "Campagne activée.")),
+            button("Aperçu", () => preview(campaign), "ghost"),
+            button("Modifier", () => edit(campaign), "ghost"),
+          ],
+        ];
+      }),
+      "Aucune campagne pour l'instant.",
+    ),
+    el(
+      "p",
+      { class: "muted" },
+      "Les résultats sont des totaux : personne n'est identifié, et un nombre entre 1 et 4 s'affiche « moins de 5 ». « Utilisée » compte les patientes qui l'ont indiqué elles-mêmes.",
     ),
   ]);
 }

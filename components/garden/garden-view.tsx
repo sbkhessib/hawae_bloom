@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 import type { GardenState } from "@/shared/garden/engine";
+import type { Advantage } from "@/src/lib/gifts";
 import { getLocalValue, setLocalValue } from "@/src/lib/local-storage";
 import { tGarden as t } from "@/src/i18n/texts/garden";
 import { colors } from "@/src/theme/colors";
@@ -23,6 +24,8 @@ type Props = {
   onFallback?: () => void;
   onLoaded?: (ms: number) => void;
   compact?: boolean;
+  /** Objects that have something for her: a small golden mark. */
+  badges?: ReadonlyMap<string, Advantage["badge"]>;
   /** Forces an ambience (previews); otherwise it follows the time of day. */
   phase?: AmbiencePhase;
 };
@@ -109,6 +112,7 @@ export function GardenView(props: Props) {
               zoom={zoom}
               economy={economy}
               reduceMotion={reduceMotion}
+              badges={props.badges}
             />
           </ThreeDBoundary>
         ) : (
@@ -120,6 +124,7 @@ export function GardenView(props: Props) {
               onSelectItem={props.onSelectItem}
               onSelectCell={props.onSelectCell}
               preview={props.compact}
+              badges={props.badges}
             />
           </View>
         )}

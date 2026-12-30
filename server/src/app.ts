@@ -653,7 +653,12 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
     // `.strict()`: a proof can never carry a health value (mood, symptom, date…).
     const body = parse(z.object({ proof }).strict(), request.body);
     const result = await db.transaction((tx) => completeMission(tx, config, user.id, id, body.proof));
-    return { mission: await missionView(db, result.row), reward: result.reward, points: result.points };
+    return {
+      mission: await missionView(db, result.row),
+      reward: result.reward,
+      points: result.points,
+      unlocked: result.unlocked,
+    };
   });
 
   app.get("/v1/rewards", { preHandler: auth }, async (request) => {

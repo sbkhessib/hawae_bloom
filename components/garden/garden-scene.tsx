@@ -6,7 +6,9 @@ import { NeutralToneMapping, type OrthographicCamera } from "three";
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import { GRID_SIZE, growthStage, ZONES, zoneAt, type GardenItem, type GardenState } from "@/shared/garden/engine";
 import type { GardenObject } from "@/shared/types";
+import type { Advantage } from "@/src/lib/gifts";
 import type { Ambience } from "./garden-ambience";
+import { GardenBadge } from "./garden-badges";
 import { Halos, Motes, Sky } from "./garden-effects";
 import { gardenGeometry } from "./garden-geometry";
 import { lighten } from "./garden-kit";
@@ -34,6 +36,8 @@ export type SceneProps = {
   reduceMotion: boolean;
   /** Fairy-tale ambience of the current time of day. */
   ambience: Ambience;
+  /** Objects that have something for her, by catalogue name. */
+  badges?: ReadonlyMap<string, Advantage["badge"]>;
 };
 
 /** Size of an object at its current stage, from 0.45 to 1. */
@@ -259,6 +263,7 @@ export function GardenSceneContent(props: SceneProps) {
         if (!object) return null;
         const growth = growthScale(item, object, now);
         const selected = item.id === selectedItemId;
+        const badge = props.badges?.get(item.objectSlug);
         return (
           <group
             key={item.id}
@@ -273,6 +278,7 @@ export function GardenSceneContent(props: SceneProps) {
             <Alive shape={object.shape} phase={item.x * 1.7 + item.z} animate={animate}>
               <GardenModel shape={object.shape} growth={growth} detail={detail} glow={ambience.glow} />
             </Alive>
+            {badge ? <GardenBadge kind={badge} /> : null}
             {selected ? (
               <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                 <ringGeometry args={[0.38, 0.46, 24]} />

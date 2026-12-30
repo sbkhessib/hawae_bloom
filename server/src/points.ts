@@ -55,11 +55,19 @@ export async function loadMissionPoints(db: Queryable): Promise<Map<string, numb
   return new Map(rows.map((row) => [row.slug, row.points]));
 }
 
+/**
+ * Missions chosen from her life stage, or on a sensitive topic. The commercial
+ * side treats them all alike: same points as any mission of their type, no
+ * special number, and their name is not written in the points ledger.
+ */
+export const isPersonalised = ({ eligibility }: Pick<Mission, "eligibility">): boolean =>
+  eligibility.requiresPersonalisation || eligibility.lifeStagesAny.length > 0 || Boolean(eligibility.topic);
+
 export const pointsOf = (
-  mission: Pick<Mission, "slug" | "completion">,
+  mission: Pick<Mission, "slug" | "completion" | "eligibility">,
   config: PointsConfig,
   custom: ReadonlyMap<string, number | null>,
-): number => custom.get(mission.slug) ?? config.defaults[mission.completion.type];
+): number => (isPersonalised(mission) ? null : custom.get(mission.slug)) ?? config.defaults[mission.completion.type];
 
 export async function pointsBalance(db: Queryable, userId: string): Promise<number> {
   const [row] = await db.query<{ balance: number }>(
@@ -99,7 +107,7 @@ export async function awardMissionPoints(
   if (points <= 0) return 0;
   await tx.query(
     "INSERT INTO point_transactions (id, user_id, key, kind, amount, mission_slug, day) VALUES ($1, $2, $3, 'mission', $4, $5, $6::date) ON CONFLICT (user_id, key) DO NOTHING",
-    [randomUUID(), userId, `mission:${row.id}`, points, mission.slug, today],
+    [randomUUID(), userId, `mission:${row.id}`, points, isPersonalised(mission) ? null : mission.slug, today],
   );
   return points;
 }

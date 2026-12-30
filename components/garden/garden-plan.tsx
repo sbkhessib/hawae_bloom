@@ -5,6 +5,8 @@ import { GRID_SIZE, zoneAt, type GardenState } from "@/shared/garden/engine";
 import type { ObjectKind } from "@/shared/types";
 import { colors } from "@/src/theme/colors";
 import { objectName, zoneName } from "@/src/i18n/texts/catalog";
+import type { Advantage } from "@/src/lib/gifts";
+import { tGifts } from "@/src/i18n/texts/gifts";
 import { tGarden as t } from "@/src/i18n/texts/garden";
 
 /**
@@ -30,7 +32,9 @@ export function GardenPlan({
   onSelectItem,
   onSelectCell,
   preview = false,
+  badges,
 }: {
+  badges?: ReadonlyMap<string, Advantage["badge"]>;
   /** Read-only thumbnail (inside another button): cells are not buttons. */
   preview?: boolean;
   garden: GardenState;
@@ -80,6 +84,7 @@ export function GardenPlan({
                 }
               />
             ) : null;
+            const badge = item && badges?.has(item.objectSlug) ? <View style={styles.badge} /> : null;
             if (preview)
               return (
                 <View key={x} style={cellStyle}>
@@ -90,13 +95,14 @@ export function GardenPlan({
               <Pressable
                 key={x}
                 accessibilityRole="button"
-                accessibilityLabel={label}
+                accessibilityLabel={badge ? `${label}, ${tGifts("filter_partner")}` : label}
                 accessibilityState={{ selected: item?.id === selectedItemId, disabled: !selectable }}
                 disabled={!selectable}
                 onPress={() => (item ? onSelectItem(item.id) : onSelectCell(x, z))}
                 style={cellStyle}
               >
                 {icon}
+                {badge}
               </Pressable>
             );
           })}
@@ -122,4 +128,5 @@ const styles = StyleSheet.create({
   water: { backgroundColor: "#BFE2DC" },
   placeable: { backgroundColor: "#F4D6DA" },
   selected: { borderWidth: 2, borderColor: "#C9A84C" },
+  badge: { position: "absolute", top: 1, end: 1, width: 7, height: 7, borderRadius: 4, backgroundColor: "#C9A84C" },
 });

@@ -5,7 +5,6 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ContentReader, ScreenHeader } from "@/components/content-reader";
 import { CATEGORY_LABELS } from "@/components/life-stage-settings";
-import { GiftsLink } from "@/components/gifts-link";
 import { Card, DecorativeBackdrop, Page } from "@/components/ui";
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import type { EducationContent } from "@/shared/types";
@@ -126,8 +125,6 @@ export default function MissionsScreen() {
           <Text style={styles.secondaryText}>{t("drawExtra")}</Text>
         </Pressable>
       ) : null}
-
-      <GiftsLink refreshKey={reward?.idempotencyKey} />
 
       <Text style={styles.note}>{t("optionalNote")}</Text>
 
@@ -327,6 +324,15 @@ function RewardReveal({ reward, onClose }: { reward: GrantedReward; onClose: () 
         </>
       )}
       {reward.points ? <Text style={styles.points}>{tGifts("earned", { points: reward.points })}</Text> : null}
+      {(reward.unlocked ?? []).map((item) => (
+        <View key={item.campaignId} style={styles.unlocked}>
+          <Text style={styles.rewardTitle}>{tGifts("unlockedTitle", { name: objectName(item.objectSlug) })}</Text>
+          {item.points ? (
+            <Text style={styles.rewardText}>{tGifts("unlockedPoints", { points: item.points })}</Text>
+          ) : null}
+          {item.hasOffer ? <Text style={styles.rewardText}>{tGifts("unlockedOffer")}</Text> : null}
+        </View>
+      ))}
       <View style={styles.actionRow}>
         <Pressable
           accessibilityRole="button"
@@ -360,6 +366,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   category: { color: colors.roseDeep, fontSize: 13, fontWeight: "900", textTransform: "uppercase", letterSpacing: 0.5 },
+  unlocked: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
   points: { marginTop: 6, color: colors.roseDeep, fontSize: 15, lineHeight: 21, fontWeight: "900" },
   missionTitle: { marginTop: 4, color: colors.ink, fontSize: 20, lineHeight: 26, fontWeight: "900" },
   objective: { marginTop: 6, color: colors.inkSoft, fontSize: 14, lineHeight: 21 },

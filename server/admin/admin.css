@@ -576,3 +576,44 @@ input.points {
   padding-block: 0.6rem;
   background: var(--cream);
 }
+
+/* Preview of the card of an object, as in the app */
+.phone-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.phone-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--paper);
+}
+.phone-card h3,
+.phone-card p {
+  margin: 0 0 8px;
+}
+.phone-card .rarity {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.phone-card .gold {
+  color: #7d5f17;
+  font-weight: 700;
+}
+.phone-card .partner {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--rose);
+  font-weight: 700;
+}
+.phone-card .fake-button {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--teal);
+  color: #fff;
+  font-weight: 700;
+  text-align: center;
+}

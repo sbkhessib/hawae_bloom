@@ -100,8 +100,10 @@ Toutes les routes `/v1` sauf l'authentification exigent `Authorization: Bearer <
 | POST    | `/v1/missions/:id/accept`, `/postpone`, `/skip` | Transitions de la machine à états, sans pénalité                                      |
 | POST    | `/v1/missions/:id/complete`                     | Validation (durée de lecture, quiz ou déclaration) puis tirage, avec `idempotencyKey` |
 | GET     | `/v1/rewards`                                   | Historique des récompenses et progression des collections                             |
-| GET     | `/v1/gifts`                                     | Points, offres et codes reçus ; vide tant que les cadeaux sont éteints                |
-| POST    | `/v1/gifts/offers/:id/redeem`                   | Échange des points contre un code, avec `requestId` (rejouable sans double dépense)   |
+| GET     | `/v1/gifts`                                     | Solde, historique, avantages des objets et codes ; vide tant que tout est éteint      |
+| POST    | `/v1/garden/advantages/:id/claim`               | Récupère l'avantage d'un objet, une seule fois par campagne (rejouable sans risque)   |
+| POST    | `/v1/garden/advantages/:id/view`                | Compte une lecture de l'offre, sans identité                                          |
+| POST    | `/v1/gifts/:id/used`                            | La patiente note qu'elle a utilisé son code                                           |
 | GET     | `/v1/academy`, `/v1/academy/:slug`              | Fiches **publiées** uniquement, filtrées selon les étapes de vie                      |
 | POST    | `/v1/events`                                    | Mesures d'usage agrégées : liste fermée d'événements, aucune donnée de santé          |
 
@@ -116,11 +118,11 @@ Les récompenses sont tirées **sur le serveur** avec la grille 60 / 25 / 12 / 3
 | `medical_reviewer` | Rédiger, relire, renvoyer, **approuver**, publier, archiver les fiches                 |
 | `analyst`          | Consulter les statistiques                                                             |
 
-Pages du tableau de bord : vue d'ensemble, informations, newsletter, fiches, missions, jardin, points des missions, partenaires et offres, comptes patientes, équipe, coordonnées, journal.
+Pages du tableau de bord : vue d'ensemble, informations, newsletter, fiches, missions, jardin, campagnes du jardin, points des missions, partenaires et offres, comptes patientes, équipe, coordonnées, journal.
 
 - **Informations** : textes courts affichés sur l'accueil de l'app (`GET /v1/information`, sans compte), avec dates, traductions et fiche liée.
 - **Newsletter** : chaque abonnée la reçoit dans la langue de son application (français si elle n'est pas traduite). Quatre modèles en français et en derja sont proposés dans « Partir d'un modèle » (`server/src/newsletter-templates.ts`), validés par le médecin référent le 24/12/2026. Envoyée seulement aux patientes qui l'ont activée (consentement `newsletter`, désactivé par défaut), jamais aux mineures déclarées. Lien de désinscription dans chaque e-mail. Un destinataire ne reçoit jamais deux fois le même envoi ; si le service d'e-mails ne répond plus, l'envoi se met en pause.
-- **Points et cadeaux** (administrateur seulement, **éteints par défaut**) : chaque mission rapporte un nombre de points fixe, réglable mission par mission ; la patiente les échange contre un code chez un partenaire. Règles à ne pas défaire :
+- **Points et cadeaux** (administrateur seulement, **éteints par défaut**) : chaque mission rapporte un nombre de points fixe, réglable mission par mission ; ils servent à récupérer l'avantage porté par un objet du jardin. Voir [04-recompenses-natives.md](04-recompenses-natives.md). Règles à ne pas défaire :
   - jamais de points liés à la rareté de l'objet, qui est tirée au sort (ce serait une loterie), ni à une réponse de santé ;
   - l'objet reste dans le jardin ; le partenaire ne reçoit que des codes, sans nom ;
   - ni médicament, ni laboratoire, ni complément, ni clinique parmi les partenaires ;

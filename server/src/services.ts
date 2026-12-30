@@ -32,6 +32,7 @@ import type {
   MissionHistoryEntry,
   MissionState,
 } from "../../shared/types";
+import { objectsInCampaign, unlockCampaigns } from "./campaigns";
 import { loadCurrentContents, loadMissions, loadObjects, loadRewardConfig } from "./catalog";
 import type { ServerConfig } from "./config";
 import type { Queryable } from "./db";
@@ -170,7 +171,7 @@ export async function grantReward(
   config: ServerConfig,
   userId: string,
   idempotencyKey: string,
-  source: "mission" | "profile" | "welcome",
+  source: "mission" | "profile" | "welcome" | "campaign",
   draw: (seed: number, owned: Map<string, number>, objects: GardenObject[]) => Promise<RewardOutcome> | RewardOutcome,
 ): Promise<GrantedReward> {
   const existing = await tx.query<{
@@ -193,7 +194,11 @@ export async function grantReward(
   const seed = config.randomSeed();
   // Only objects that can be won now (current catalogue, seasonal ones in their season).
   const now = new Date();
-  const objects = (await loadObjects(tx)).filter((object) => isRewardable(object, now));
+  // The object of a campaign is earned, never drawn; and it can be given out of season.
+  const reserved = source === "campaign" ? null : await objectsInCampaign(tx, now);
+  const objects = (await loadObjects(tx)).filter((object) =>
+    reserved ? isRewardable(object, now) && !reserved.has(object.slug) : true,
+  );
   const outcome = await draw(seed, await loadOwnership(tx, userId), objects);
   const inserted = await tx.query<{ created_at: Date }>(
     `INSERT INTO reward_transactions (id, user_id, idempotency_key, source, reward_type, object_slug, rarity, draw_seed)
@@ -603,7 +608,7 @@ export async function completeMission(
     const reward = await grantReward(tx, config, userId, `mission:${row.id}`, "mission", () => {
       throw new HttpError(500, "Récompense manquante");
     });
-    return { row, reward, points: await pointsGiven(tx, userId, row.id) };
+    return { row, reward, points: await pointsGiven(tx, userId, row.id), unlocked: [] };
   }
   if (isTerminal(row.state)) throw new HttpError(409, "Mission déjà clôturée");
   const mission = (await loadMissions(tx)).find((entry) => entry.slug === row.mission_slug);
@@ -629,5 +634,6 @@ export async function completeMission(
       opened.version,
     ]);
   await countMetric(tx, "mission_completed", mission.category);
-  return { row: completed, reward, points: await awardMissionPoints(tx, userId, completed, mission) };
+  const points = await awardMissionPoints(tx, userId, completed, mission);
+  return { row: completed, reward, points, unlocked: await unlockCampaigns(tx, config, userId) };
 }

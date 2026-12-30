@@ -17,6 +17,7 @@ import {
   onSessionChange,
   signOutServer,
 } from "@/src/lib/api-client";
+import { giftsPath, type Advantages } from "@/src/lib/gifts";
 import { flushGardenQueue, inventoryFromRecord, inventoryToRecord, replayOperations } from "@/src/lib/garden-sync";
 import { getHealthValue, removeHealthValue, setHealthValue } from "@/src/lib/health-store";
 import { useAuth } from "@/src/state/auth-context";
@@ -58,6 +59,8 @@ export type GrantedReward = {
   createdAt: string;
   /** Points earned with it (0 or absent when the points are switched off). */
   points?: number;
+  /** Objects unlocked by this mission, on top of the one drawn. */
+  unlocked?: { campaignId: string; objectSlug: string; points: number; hasOffer: boolean }[];
 };
 
 export type BloomProfile = {
@@ -77,6 +80,8 @@ type Cache = {
   todayReason?: string;
   profile: BloomProfile | null;
   lastReward: GrantedReward | null;
+  /** Advantages of the objects, kept with the garden so that they can be read offline. */
+  advantages: Advantages | null;
   queue: GardenOperation[];
   queueBaseVersion: number | null;
 };
@@ -87,6 +92,7 @@ const EMPTY: Cache = {
   today: null,
   profile: null,
   lastReward: null,
+  advantages: null,
   queue: [],
   queueBaseVersion: null,
 };
@@ -95,6 +101,7 @@ type BloomContextValue = Cache & {
   status: BloomStatus;
   syncMessage: string | null;
   refresh: () => Promise<void>;
+  refreshAdvantages: () => Promise<void>;
   link: (password: string) => Promise<void>;
   missionAction: (id: string, event: "accept" | "start" | "skip" | "postpone") => Promise<MissionView | null>;
   completeMission: (id: string, proof: CompletionProof) => Promise<GrantedReward>;
@@ -198,6 +205,17 @@ export function BloomProvider({ children }: { children: ReactNode }) {
     await flushing.current;
   }, [handleError, update]);
 
+  /** Never blocks the garden: without an answer, the last known advantages stay. */
+  const refreshAdvantages = useCallback(async () => {
+    try {
+      const advantages = await api<Advantages>(giftsPath());
+      // Signed out meanwhile: the next person to use the phone must find nothing.
+      if (await hasServerSession()) update({ advantages });
+    } catch {
+      // Offline or refused: tried again with the next refresh.
+    }
+  }, [update]);
+
   const refresh = useCallback(async () => {
     if (!isApiConfigured() || !user) return;
     if (!(await hasServerSession())) {
@@ -219,12 +237,13 @@ export function BloomProvider({ children }: { children: ReactNode }) {
         profile: toProfile(profile),
       });
       setStatus("ready");
+      void refreshAdvantages();
     } catch (error) {
       if (error instanceof OfflineError) setStatus("offline");
       else if (error instanceof ApiError && error.status === 401) setStatus("not_linked");
       else setStatus("offline");
     }
-  }, [flushQueue, update, user]);
+  }, [flushQueue, refreshAdvantages, update, user]);
 
   // Load the encrypted cache, then refresh from the server.
   useEffect(() => {
@@ -295,14 +314,16 @@ export function BloomProvider({ children }: { children: ReactNode }) {
   const completeMission = useCallback(
     async (id: string, proof: CompletionProof) => {
       try {
-        const result = await api<{ mission: MissionView; reward: GrantedReward; points?: number }>(
-          `/v1/missions/${id}/complete`,
-          {
-            method: "POST",
-            body: { proof },
-          },
-        );
-        const reward = { ...result.reward, points: result.points };
+        const result = await api<{
+          mission: MissionView;
+          reward: GrantedReward;
+          points?: number;
+          unlocked?: GrantedReward["unlocked"];
+        }>(`/v1/missions/${id}/complete`, {
+          method: "POST",
+          body: { proof },
+        });
+        const reward = { ...result.reward, points: result.points, unlocked: result.unlocked };
         update({
           lastReward: reward,
           today: cacheRef.current.today?.id === id ? result.mission : cacheRef.current.today,
@@ -311,12 +332,13 @@ export function BloomProvider({ children }: { children: ReactNode }) {
         await flushQueue().catch(() => undefined);
         const snapshot = await api<GardenSnapshot>("/v1/garden");
         if (!cacheRef.current.queue.length) update({ snapshot });
+        await refreshAdvantages();
         return reward;
       } catch (error) {
         return handleError(error);
       }
     },
-    [flushQueue, handleError, update],
+    [flushQueue, handleError, refreshAdvantages, update],
   );
 
   const drawExtraMission = useCallback(async () => {
@@ -426,6 +448,7 @@ export function BloomProvider({ children }: { children: ReactNode }) {
       status,
       syncMessage,
       refresh,
+      refreshAdvantages,
       link,
       missionAction,
       completeMission,
@@ -443,6 +466,7 @@ export function BloomProvider({ children }: { children: ReactNode }) {
       status,
       syncMessage,
       refresh,
+      refreshAdvantages,
       link,
       missionAction,
       completeMission,

@@ -1,18 +1,20 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, type Href } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GardenView } from "@/components/garden/garden-view";
+import { ObjectAdvantage } from "@/components/garden/object-advantage";
 import { RARITY_COLORS, rarityLabel } from "@/components/garden/rarity";
 import { MascotCompanion } from "@/components/mascot";
-import { GiftsLink } from "@/components/gifts-link";
 import { Card, DecorativeBackdrop, Eyebrow, Page } from "@/components/ui";
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import { growthStage, ZONES, type GardenOperation, type Rotation } from "@/shared/garden/engine";
 import { newItemId } from "@/src/lib/garden-sync";
+import { advantageOf, gardenBadges, INVENTORY_FILTERS, matchesFilter, type InventoryFilter } from "@/src/lib/gifts";
 import { useBloom } from "@/src/state/bloom-context";
 import { collectionName, objectDescription, objectName, zoneName } from "@/src/i18n/texts/catalog";
+import { tGifts } from "@/src/i18n/texts/gifts";
 import { tGarden as t } from "@/src/i18n/texts/garden";
 import { colors } from "@/src/theme/colors";
 import { FLIP } from "@/src/i18n/core";
@@ -24,7 +26,11 @@ export default function GardenScreen() {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [placing, setPlacing] = useState<Placing>(null);
   const [message, setMessage] = useState("");
-  const { track } = bloom;
+  /** An object looked at from the inventory, without placing it. */
+  const [viewedSlug, setViewedSlug] = useState<string | null>(null);
+  const [filter, setFilter] = useState<InventoryFilter>("all");
+  const { track, advantages } = bloom;
+  const badges = useMemo(() => gardenBadges(advantages), [advantages]);
 
   useEffect(() => {
     if (bloom.status === "ready") track("garden_view");
@@ -35,7 +41,31 @@ export default function GardenScreen() {
 
   const snapshot = bloom.snapshot;
   const selected = snapshot?.garden.items.find((item) => item.id === selectedItemId) ?? null;
-  const selectedObject = selected ? GARDEN_OBJECTS_BY_SLUG.get(selected.objectSlug) : undefined;
+  const shownSlug = selected?.objectSlug ?? viewedSlug;
+  const selectedObject = shownSlug ? GARDEN_OBJECTS_BY_SLUG.get(shownSlug) : undefined;
+  const advantage = shownSlug ? advantageOf(advantages, shownSlug) : null;
+  // The usual inventory; a filter also finds the objects already placed, and those still to unlock.
+  const placedSlugs = new Set(snapshot?.garden.items.map((item) => item.objectSlug));
+  const stocked = Object.entries(snapshot?.inventory ?? {});
+  const entries: { slug: string; quantity: number; place: "stock" | "garden" | "locked" }[] =
+    filter === "all"
+      ? stocked.map(([slug, quantity]) => ({ slug, quantity, place: "stock" }))
+      : [...new Set((advantages?.advantages ?? []).map(({ objectSlug }) => objectSlug))]
+          .filter((slug) => matchesFilter(advantageOf(advantages, slug), filter))
+          .map((slug) => {
+            const quantity = snapshot?.inventory[slug] ?? 0;
+            return { slug, quantity, place: quantity ? "stock" : placedSlugs.has(slug) ? "garden" : "locked" };
+          });
+
+  function view(slug: string) {
+    setPlacing(null);
+    setSelectedItemId(snapshot?.garden.items.find((item) => item.objectSlug === slug)?.id ?? null);
+    setViewedSlug(slug);
+  }
+  function closeCard() {
+    setSelectedItemId(null);
+    setViewedSlug(null);
+  }
 
   async function run(operations: GardenOperation[], done: string) {
     setMessage("");
@@ -127,8 +157,10 @@ export default function GardenScreen() {
                 garden={snapshot.garden}
                 selectedItemId={selectedItemId}
                 placing={Boolean(placing)}
+                badges={badges}
                 onSelectItem={(id) => {
                   setPlacing(null);
+                  setViewedSlug(null);
                   setSelectedItemId(id === selectedItemId ? null : id);
                 }}
                 onSelectCell={onSelectCell}
@@ -141,7 +173,7 @@ export default function GardenScreen() {
                 </Text>
               ) : null}
 
-              {selected && selectedObject ? (
+              {selectedObject ? (
                 <Card style={styles.selection}>
                   <View style={styles.selectionHeader}>
                     <View style={styles.selectionCopy}>
@@ -153,7 +185,7 @@ export default function GardenScreen() {
                       </Text>
                       <Text style={styles.selectionTitle}>{objectName(selectedObject.slug)}</Text>
                       <Text style={styles.selectionText}>{objectDescription(selectedObject.slug)}</Text>
-                      {selectedObject.growthStages > 1 ? (
+                      {selected && selectedObject.growthStages > 1 ? (
                         <Text style={styles.growth}>
                           {t("growth", {
                             stage: growthStage(selected, selectedObject, new Date()) + 1,
@@ -162,81 +194,172 @@ export default function GardenScreen() {
                         </Text>
                       ) : null}
                     </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tGifts("close")}
+                      onPress={closeCard}
+                      style={styles.close}
+                    >
+                      <Ionicons name="close" size={22} color={colors.muted} />
+                    </Pressable>
                   </View>
-                  <View style={styles.actions}>
-                    <Action
-                      icon="refresh"
-                      label={t("rotate")}
-                      onPress={() =>
-                        void run(
-                          [
-                            {
-                              type: "move",
-                              itemId: selected.id,
-                              x: selected.x,
-                              z: selected.z,
-                              rotation: ((selected.rotation + 90) % 360) as Rotation,
-                            },
-                          ],
-                          t("rotated"),
-                        )
-                      }
+                  {selected ? (
+                    <View style={styles.actions}>
+                      <Action
+                        icon="refresh"
+                        label={t("rotate")}
+                        onPress={() =>
+                          void run(
+                            [
+                              {
+                                type: "move",
+                                itemId: selected.id,
+                                x: selected.x,
+                                z: selected.z,
+                                rotation: ((selected.rotation + 90) % 360) as Rotation,
+                              },
+                            ],
+                            t("rotated"),
+                          )
+                        }
+                      />
+                      <Action
+                        icon="move"
+                        label={t("move")}
+                        onPress={() => setPlacing({ kind: "move", itemId: selected.id })}
+                      />
+                      <Action
+                        icon="archive-outline"
+                        label={t("store")}
+                        onPress={() => {
+                          void run([{ type: "store", itemId: selected.id }], t("stored"));
+                          closeCard();
+                        }}
+                      />
+                    </View>
+                  ) : (snapshot.inventory[selectedObject.slug] ?? 0) > 0 ? (
+                    <View style={styles.actions}>
+                      <Action
+                        icon="leaf-outline"
+                        label={t("place")}
+                        onPress={() => {
+                          setViewedSlug(null);
+                          setPlacing({ kind: "new", objectSlug: selectedObject.slug });
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                  {advantage && advantages ? (
+                    <ObjectAdvantage
+                      key={`${advantage.id}:${selectedObject.slug}`}
+                      advantage={advantage}
+                      data={advantages}
+                      offline={bloom.status !== "ready"}
+                      onChanged={bloom.refreshAdvantages}
                     />
-                    <Action
-                      icon="move"
-                      label={t("move")}
-                      onPress={() => setPlacing({ kind: "move", itemId: selected.id })}
-                    />
-                    <Action
-                      icon="archive-outline"
-                      label={t("store")}
-                      onPress={() => {
-                        void run([{ type: "store", itemId: selected.id }], t("stored"));
-                        setSelectedItemId(null);
-                      }}
-                    />
-                  </View>
+                  ) : null}
                 </Card>
               ) : null}
 
               <Text style={styles.sectionLabel}>{t("inventory")}</Text>
-              {Object.keys(snapshot.inventory).length ? (
+              {advantages?.advantages.length ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={tGifts("filterLabel")}
+                  contentContainerStyle={styles.filters}
+                >
+                  {INVENTORY_FILTERS.map((value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: filter === value }}
+                      onPress={() => setFilter(value)}
+                      style={[styles.filter, filter === value && styles.filterActive]}
+                    >
+                      <Text style={[styles.filterText, filter === value && styles.filterTextActive]}>
+                        {tGifts(`filter_${value}`)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
+              {entries.length ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.inventory}>
-                  {Object.entries(snapshot.inventory).map(([slug, quantity]) => {
+                  {entries.map(({ slug, quantity, place }) => {
                     const object = GARDEN_OBJECTS_BY_SLUG.get(slug);
                     if (!object) return null;
                     const active = placing?.kind === "new" && placing.objectSlug === slug;
+                    const own = advantageOf(advantages, slug);
                     return (
-                      <Pressable
-                        key={slug}
-                        accessibilityRole="button"
-                        accessibilityLabel={t("inStock", {
-                          name: objectName(slug),
-                          count: quantity,
-                          action: object.kind === "seed" ? t("plant") : t("place"),
-                        })}
-                        onPress={() => {
-                          setSelectedItemId(null);
-                          setPlacing(active ? null : { kind: "new", objectSlug: slug });
-                        }}
-                        style={[styles.inventoryItem, active && styles.inventoryActive]}
-                      >
-                        <Text style={[styles.inventoryRarity, { color: RARITY_COLORS[object.rarity] }]}>
-                          {rarityLabel(object.rarity)}
-                        </Text>
-                        <Text style={styles.inventoryName}>{objectName(slug)}</Text>
-                        <Text style={styles.inventoryMeta}>
-                          × {quantity} · {object.kind === "seed" ? t("plant") : t("place")}
-                        </Text>
-                      </Pressable>
+                      <View key={slug} style={[styles.inventoryItem, active && styles.inventoryActive]}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            place === "stock"
+                              ? t("inStock", {
+                                  name: objectName(slug),
+                                  count: quantity,
+                                  action: object.kind === "seed" ? t("plant") : t("place"),
+                                })
+                              : tGifts("info", { name: objectName(slug) })
+                          }
+                          onPress={() => {
+                            if (place !== "stock") return view(slug);
+                            closeCard();
+                            setPlacing(active ? null : { kind: "new", objectSlug: slug });
+                          }}
+                          style={styles.inventoryMain}
+                        >
+                          <Text style={[styles.inventoryRarity, { color: RARITY_COLORS[object.rarity] }]}>
+                            {rarityLabel(object.rarity)}
+                          </Text>
+                          <Text style={styles.inventoryName}>{objectName(slug)}</Text>
+                          <Text style={styles.inventoryMeta}>
+                            {place === "stock"
+                              ? `× ${quantity} · ${object.kind === "seed" ? t("plant") : t("place")}`
+                              : place === "garden"
+                                ? tGifts("placed")
+                                : tGifts("toUnlock")}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tGifts("info", { name: objectName(slug) })}
+                          onPress={() => view(slug)}
+                          style={styles.info}
+                        >
+                          <Ionicons
+                            name={own ? "star" : "information-circle-outline"}
+                            size={own ? 16 : 20}
+                            color={own ? "#C9A84C" : colors.muted}
+                          />
+                        </Pressable>
+                      </View>
                     );
                   })}
                 </ScrollView>
               ) : (
                 <Card>
-                  <Text style={styles.noticeText}>{t("inventoryEmpty")}</Text>
+                  <Text style={styles.noticeText}>
+                    {filter === "all" ? t("inventoryEmpty") : tGifts("filterEmpty")}
+                  </Text>
                 </Card>
               )}
+              {advantages && (advantages.enabled || advantages.advantages.length || advantages.older.length) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push("/gifts" as Href)}
+                  style={styles.wallet}
+                >
+                  <Ionicons name="star" size={16} color="#C9A84C" />
+                  <Text style={styles.walletText}>{tGifts("walletLink")}</Text>
+                  {advantages.enabled ? (
+                    <Text style={styles.walletValue}>{tGifts("pointsValue", { points: advantages.balance })}</Text>
+                  ) : null}
+                </Pressable>
+              ) : null}
 
               <Text style={styles.sectionLabel}>{t("zones")}</Text>
               <Card>
@@ -270,7 +393,6 @@ export default function GardenScreen() {
             />
             <LinkCard icon="school-outline" title={t("linkAcademy")} text={t("linkAcademyText")} href="/academy" />
           </View>
-          <GiftsLink />
         </ScrollView>
       </SafeAreaView>
     </Page>
@@ -457,8 +579,27 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   inventory: { gap: 8, paddingEnd: 8 },
+  close: { width: 44, height: 44, marginTop: -8, marginEnd: -8, alignItems: "center", justifyContent: "center" },
+  filters: { gap: 8, paddingEnd: 8, paddingBottom: 10 },
+  filter: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.paper,
+    justifyContent: "center",
+  },
+  filterActive: { backgroundColor: colors.teal, borderColor: colors.teal },
+  filterText: { color: colors.inkSoft, fontSize: 14, fontWeight: "800" },
+  filterTextActive: { color: colors.paper },
+  inventoryMain: { flex: 1 },
+  info: { alignSelf: "flex-end", width: 44, height: 36, alignItems: "flex-end", justifyContent: "flex-end" },
+  wallet: { minHeight: 48, marginTop: 10, flexDirection: "row", alignItems: "center", gap: 8 },
+  walletText: { flex: 1, color: colors.teal, fontSize: 15, fontWeight: "900" },
+  walletValue: { color: colors.ink, fontSize: 15, fontWeight: "900" },
   inventoryItem: {
-    width: 132,
+    width: 142,
     padding: 12,
     borderRadius: 16,
     backgroundColor: colors.paper,

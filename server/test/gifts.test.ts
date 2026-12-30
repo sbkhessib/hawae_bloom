@@ -44,8 +44,11 @@ const offerBody = (partnerId: string, patch: object = {}) => ({
     fr: { title: "Rouge à lèvres offert", description: "Une teinte au choix.", conditions: "Une fois par personne." },
     aeb: { title: "روج هديّة", description: "تختار اللون.", conditions: "" },
   },
+  kind: "gift",
   cost: 40,
-  perUser: 1,
+  sharedCode: null,
+  quota: null,
+  showQr: false,
   startsOn: inDays(-1),
   endsOn: inDays(10),
   validUntil: inDays(20),
@@ -67,10 +70,60 @@ async function createOffer(codes = 3, patch: object = {}): Promise<string> {
   }
   return id;
 }
-const redeem = (patient: Patient, offer: string, requestId: string = randomUUID(), patch: object = {}) =>
-  call("POST", `/v1/gifts/offers/${offer}/redeem`, { requestId, cost: 40, adult: true, ...patch }, patient.headers);
+
+/** A different object each time: only one campaign runs on an object. */
+let objectIndex = 0;
+const nextObject = async (): Promise<string> => {
+  const { objects } = (await call("GET", "/v1/admin/gifts")).json();
+  return objects[objectIndex++ % objects.length].slug;
+};
+const campaignBody = (objectSlug: string, offerId: string | null, patch: object = {}) => ({
+  name: "Campagne d'essai",
+  objectSlug,
+  offerId,
+  points: 0,
+  goal: 1,
+  badge: "star",
+  startsOn: inDays(-1),
+  endsOn: inDays(10),
+  ...patch,
+});
+async function createCampaign(offerId: string | null, patch: object = {}) {
+  const objectSlug = (patch as { objectSlug?: string }).objectSlug ?? (await nextObject());
+  const created = await call("POST", "/v1/admin/campaigns", campaignBody(objectSlug, offerId, patch));
+  expect(created.statusCode).toBe(200);
+  const { id } = created.json();
+  expect((await call("POST", `/v1/admin/campaigns/${id}/status`, { status: "published" })).statusCode).toBe(200);
+  return { id: id as string, objectSlug };
+}
+const pause = (id: string) => call("POST", `/v1/admin/campaigns/${id}/status`, { status: "paused" });
+
+const claim = (patient: Patient, campaign: string, patch: object = {}) =>
+  call("POST", `/v1/garden/advantages/${campaign}/claim`, { cost: 40, adult: true, ...patch }, patient.headers);
 const gifts = async (patient: Patient, lang = "fr") =>
   (await call("GET", `/v1/gifts?lang=${lang}`, undefined, patient.headers)).json();
+const advantage = async (patient: Patient, campaign: string, lang = "fr") =>
+  (await gifts(patient, lang)).advantages.find((item: { id: string }) => item.id === campaign);
+const garden = async (patient: Patient) => (await call("GET", "/v1/garden", undefined, patient.headers)).json();
+
+/** The usual way to an advantage: a patient completes her mission of the day. */
+async function unlockedPatient(points = 100) {
+  const patient = await readyPatient(points);
+  const { first } = await completeToday(patient, 700);
+  // The points of the mission itself are left out of these tests.
+  await t.db.query(
+    "DELETE FROM point_transactions WHERE user_id = $1 AND key LIKE 'mission:%' AND key <> 'mission:test'",
+    [patient.user.id],
+  );
+  return { patient, first };
+}
+
+const proofFor = (completion: { type: string; questions?: { id: string; correctIndex: number }[] }) =>
+  completion.type === "read"
+    ? { type: "read", secondsSpent: 600 }
+    : completion.type === "quiz"
+      ? { type: "quiz", answers: Object.fromEntries(completion.questions!.map((q) => [q.id, q.correctIndex])) }
+      : { type: "self_report", confirmed: true };
 
 /** Today's mission, started `seconds` ago, then completed. */
 async function completeToday(patient: Patient, seconds: number) {
@@ -85,12 +138,7 @@ async function completeToday(patient: Patient, seconds: number) {
     [mission.mission.slug],
   );
   const { completion } = row!;
-  const proof =
-    completion.type === "read"
-      ? { type: "read", secondsSpent: 600 }
-      : completion.type === "quiz"
-        ? { type: "quiz", answers: Object.fromEntries(completion.questions!.map((q) => [q.id, q.correctIndex])) }
-        : { type: "self_report", confirmed: true };
+  const proof = proofFor(completion);
   const send = () => call("POST", `/v1/missions/${mission.id}/complete`, { proof }, patient.headers);
   return { mission, type: completion.type, first: (await send()).json(), again: (await send()).json() };
 }
@@ -104,6 +152,7 @@ afterAll(() => t.close());
 beforeEach(async () => {
   outbox.length = 0;
   await t.db.query("UPDATE missions SET points = NULL");
+  await t.db.query("UPDATE campaigns SET status = 'paused'");
   await configure();
 });
 
@@ -116,16 +165,18 @@ describe("switched off", () => {
     expect(mission.points).toBeUndefined();
     expect(first.points).toBe(0);
     expect(first.reward.outcome).toBeDefined();
-    expect(await gifts(patient)).toEqual({ enabled: false, balance: 0, offers: [], mine: [] });
+    expect(first.unlocked).toEqual([]);
+    expect(await gifts(patient)).toEqual({ enabled: false, balance: 0, advantages: [], older: [], history: [] });
   });
 
   it("closes when its settings are damaged, and keeps the codes already given readable", async () => {
-    const patient = await readyPatient();
-    expect((await redeem(patient, await createOffer())).statusCode).toBe(200);
+    const campaign = await createCampaign(await createOffer());
+    const { patient } = await unlockedPatient();
+    expect((await claim(patient, campaign.id)).statusCode).toBe(200);
     await t.db.query("UPDATE app_settings SET value = '{\"enabled\":true}' WHERE key = 'points_config'");
     const view = await gifts(patient);
     expect(view.enabled).toBe(false);
-    expect(view.mine[0].code).toMatch(/^BLOOM-[A-Z2-9]{8}$/);
+    expect(view.advantages[0].code).toMatch(/^BLOOM-[A-Z2-9]{8}$/);
   });
 });
 
@@ -141,7 +192,8 @@ describe("points of the missions", () => {
   });
 
   it("follows the number chosen for one mission, or the default again", async () => {
-    const [{ slug }] = (await call("GET", "/v1/admin/gifts")).json().missions;
+    const { missions } = (await call("GET", "/v1/admin/gifts")).json();
+    const { slug } = missions.find((mission: { locked: boolean }) => !mission.locked);
     expect((await call("PUT", "/v1/admin/gifts/missions", { points: { [slug]: 25 } })).statusCode).toBe(200);
     const find = async () =>
       (await call("GET", "/v1/admin/gifts")).json().missions.find((mission: { slug: string }) => mission.slug === slug);
@@ -150,6 +202,37 @@ describe("points of the missions", () => {
     const back = await find();
     expect(back.value).toBe(CONFIG.defaults[back.type as keyof typeof CONFIG.defaults]);
     expect((await call("PUT", "/v1/admin/gifts/missions", { points: { inconnue: 5 } })).statusCode).toBe(404);
+  });
+
+  it("treats personalised missions like any other: no special number, no name in the ledger", async () => {
+    const { missions } = (await call("GET", "/v1/admin/gifts")).json();
+    const personal = missions.find((mission: { locked: boolean }) => mission.locked);
+    expect((await call("PUT", "/v1/admin/gifts/missions", { points: { [personal.slug]: 500 } })).statusCode).toBe(422);
+    await t.db.query("UPDATE missions SET points = 500 WHERE slug = $1", [personal.slug]);
+    const after = (await call("GET", "/v1/admin/gifts"))
+      .json()
+      .missions.find((m: { slug: string }) => m.slug === personal.slug);
+    expect(after.value).toBe(CONFIG.defaults[personal.type as keyof typeof CONFIG.defaults]);
+    const patient = await register(t);
+    const { mission } = (await call("GET", "/v1/missions/today", undefined, patient.headers)).json();
+    await t.db.query(
+      "UPDATE user_missions SET mission_slug = $2, state = 'ACCEPTED', history = $3::jsonb WHERE id = $1",
+      [
+        mission.id,
+        personal.slug,
+        JSON.stringify([{ state: "ACCEPTED", event: "accept", at: new Date(Date.now() - 700_000).toISOString() }]),
+      ],
+    );
+    const [row] = await t.db.query<{
+      completion: { type: string; questions?: { id: string; correctIndex: number }[] };
+    }>("SELECT completion FROM missions WHERE slug = $1", [personal.slug]);
+    const proof = proofFor(row!.completion);
+    expect((await call("POST", `/v1/missions/${mission.id}/complete`, { proof }, patient.headers)).json().points).toBe(
+      after.value,
+    );
+    expect(
+      await t.db.query("SELECT mission_slug FROM point_transactions WHERE user_id = $1", [patient.user.id]),
+    ).toEqual([{ mission_slug: null }]);
   });
 
   it("gives no point to an app that pretends to have read in one second", async () => {
@@ -166,82 +249,337 @@ describe("points of the missions", () => {
   });
 });
 
-describe("gifts", () => {
-  it("gives a code against points, in her language, and only once for the same request", async () => {
-    const patient = await readyPatient();
-    const offer = await createOffer();
-    const shown = (await gifts(patient, "aeb")).offers.find((item: { id: string }) => item.id === offer);
-    expect(shown).toMatchObject({ title: "روج هديّة", cost: 40, soldOut: false, alreadyTaken: false });
-    const requestId = randomUUID();
-    expect((await redeem(patient, offer, requestId)).json().balance).toBe(60);
-    expect((await redeem(patient, offer, requestId)).json().balance).toBe(60);
-    const view = await gifts(patient);
-    expect(view.mine).toHaveLength(1);
-    expect(view.mine[0]).toMatchObject({ status: "active", cost: 40, title: "Rouge à lèvres offert" });
-    expect((await redeem(patient, offer)).json().error).toContain("déjà reçu");
-    await call("POST", `/v1/gifts/${view.mine[0].id}/used`, undefined, patient.headers);
-    expect((await gifts(patient)).mine[0].status).toBe("used");
+describe("objects of the garden", () => {
+  it("stays purely decorative without a campaign", async () => {
+    const { patient, first } = await unlockedPatient(0);
+    expect(first.reward.outcome.type).toBe("object");
+    expect(first.unlocked).toEqual([]);
+    expect((await gifts(patient)).advantages).toEqual([]);
+    expect((await garden(patient)).inventory[first.reward.outcome.objectSlug]).toBeGreaterThan(0);
   });
 
-  it("never gives one code to two people, nor more codes than there are", async () => {
-    const offer = await createOffer(2);
-    const patients = await Promise.all(Array.from({ length: 5 }, () => readyPatient()));
-    const answers = await Promise.all(patients.map((patient) => redeem(patient, offer)));
-    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 200, 409, 409, 409]);
-    const codes = (await Promise.all(patients.map((patient) => gifts(patient)))).flatMap((view) =>
-      view.mine.map((gift: { code: string }) => gift.code),
+  it("gives the object and its points once the goal is reached, never twice", async () => {
+    const campaign = await createCampaign(null, { points: 50 });
+    const patient = await readyPatient(0);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "locked", progress: 0, goal: 1, offer: null });
+    const { first, again } = await completeToday(patient, 0);
+    expect(first.unlocked).toEqual([
+      { campaignId: campaign.id, objectSlug: campaign.objectSlug, points: 50, hasOffer: false },
+    ]);
+    expect(again.unlocked).toEqual([]);
+    for (let index = 0; index < 3; index += 1) await gifts(patient);
+    expect((await gifts(patient)).balance).toBe(50);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "received", progress: 1, code: null });
+    expect((await garden(patient)).inventory[campaign.objectSlug]).toBe(1);
+    expect((await gifts(patient)).history).toEqual([
+      expect.objectContaining({ kind: "object", amount: 50, objectSlug: campaign.objectSlug }),
+    ]);
+  });
+
+  it("offers an advantage she can ignore, with points, an offer, or both", async () => {
+    const campaign = await createCampaign(await createOffer(3, { cost: 0 }), { points: 20 });
+    await t.db.query("UPDATE garden_objects SET zones = zones || '{meadow}'::text[] WHERE slug = $1", [
+      campaign.objectSlug,
+    ]);
+    const { patient } = await unlockedPatient(0);
+    const shown = await advantage(patient, campaign.id, "aeb");
+    expect(shown).toMatchObject({
+      state: "available",
+      points: 20,
+      offer: { title: "روج هديّة", cost: 0, kind: "gift" },
+    });
+    // She places the object without looking at the offer.
+    const { garden: before } = await garden(patient);
+    let placed = false;
+    for (let cell = 0; cell < 144 && !placed; cell += 1) {
+      const operation = {
+        type: "place",
+        itemId: "essai1",
+        objectSlug: campaign.objectSlug,
+        x: cell % 12,
+        z: Math.floor(cell / 12),
+        rotation: 0,
+      };
+      const body = { baseVersion: before.version, operations: [operation] };
+      placed = (await call("POST", "/v1/garden/operations", body, patient.headers)).statusCode === 200;
+    }
+    expect(placed).toBe(true);
+    expect((await garden(patient)).garden.items.some((item: { id: string }) => item.id === "essai1")).toBe(true);
+    expect((await advantage(patient, campaign.id)).state).toBe("available");
+    expect((await claim(patient, campaign.id, { cost: 0 })).json().balance).toBe(20);
+    expect((await advantage(patient, campaign.id)).state).toBe("claimed");
+  });
+
+  it("never draws the object of a running campaign: chance does not decide who gets a gift", async () => {
+    const { objects } = (await call("GET", "/v1/admin/gifts")).json();
+    // Every object but one is in a campaign out of reach: only that one can be drawn.
+    const [kept, ...others] = objects;
+    for (const object of others)
+      await t.db.query(
+        "INSERT INTO campaigns (id, name, object_slug, points, goal, starts_on, ends_on, status) VALUES ($1, 'Hors de portée', $2, 5, 60, current_date - 2, current_date + 5, 'published')",
+        [randomUUID(), object.slug],
+      );
+    for (let index = 0; index < 6; index += 1) {
+      const patient = await register(t);
+      const { first } = await completeToday(patient, 0);
+      const { outcome } = first.reward;
+      if (outcome.type === "object")
+        expect(others.some((object: { slug: string }) => object.slug === outcome.objectSlug)).toBe(false);
+    }
+    expect(kept.slug).toBeTruthy();
+  });
+
+  it("counts missions without looking at their theme", async () => {
+    const campaign = await createCampaign(null, { points: 5, goal: 2 });
+    const patient = await readyPatient(0);
+    await completeToday(patient, 0);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "locked", progress: 1 });
+    await t.db.query(
+      `INSERT INTO user_missions (id, user_id, mission_slug, kind, state, offered_on, selection_seed)
+       SELECT $1, $2, slug, 'extra', 'COMPLETED', current_date, 1 FROM missions WHERE (eligibility->>'requiresPersonalisation')::boolean LIMIT 1`,
+      [randomUUID(), patient.user.id],
     );
+    expect((await advantage(patient, campaign.id)).progress).toBe(2);
+    // Missions finished before the campaign do not count.
+    await t.db.query("UPDATE user_missions SET updated_at = now() - interval '9 days' WHERE user_id = $1", [
+      patient.user.id,
+    ]);
+    expect((await advantage(patient, campaign.id)).progress).toBe(0);
+  });
+
+  it("keeps the object when the campaign ends, is paused or loses its partner", async () => {
+    const offer = await createOffer();
+    const campaign = await createCampaign(offer);
+    const { patient } = await unlockedPatient();
+    const owns = async () => (await garden(patient)).inventory[campaign.objectSlug];
+    await pause(campaign.id);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "unavailable" });
+    expect((await claim(patient, campaign.id)).statusCode).toBe(404);
+    expect(await owns()).toBe(1);
+    await t.db.query("UPDATE offers SET starts_on = current_date - 9, ends_on = current_date - 3 WHERE id = $1", [
+      offer,
+    ]);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "expired", code: null });
+    expect(await owns()).toBe(1);
+    // A patient who had not unlocked it no longer hears about it.
+    expect(await advantage(await readyPatient(), campaign.id)).toBeUndefined();
+  });
+
+  it("leaves existing gardens as they were", async () => {
+    const patient = await readyPatient(0);
+    const before = await garden(patient);
+    const campaign = await createCampaign(null, { points: 5 });
+    const { first } = await completeToday(patient, 0);
+    const after = await garden(patient);
+    expect(after.garden.items).toEqual(before.garden.items);
+    for (const [slug, quantity] of Object.entries(before.inventory))
+      expect(after.inventory[slug]).toBeGreaterThanOrEqual(quantity as number);
+    expect(first.unlocked[0].campaignId).toBe(campaign.id);
+  });
+
+  it("does not give a second copy to someone who already owns the object, but gives the rest", async () => {
+    const campaign = await createCampaign(null, { points: 30 });
+    const patient = await readyPatient(0);
+    await garden(patient);
+    await t.db.query("INSERT INTO inventory (user_id, object_slug, quantity) VALUES ($1, $2, 1)", [
+      patient.user.id,
+      campaign.objectSlug,
+    ]);
+    await completeToday(patient, 0);
+    expect((await garden(patient)).inventory[campaign.objectSlug]).toBe(1);
+    expect((await gifts(patient)).balance).toBe(30);
+  });
+});
+
+describe("claiming the offer of an object", () => {
+  it("gives one code, even on a double tap or after a lost answer", async () => {
+    const campaign = await createCampaign(await createOffer());
+    const { patient } = await unlockedPatient();
+    const answers = await Promise.all([
+      claim(patient, campaign.id),
+      claim(patient, campaign.id),
+      claim(patient, campaign.id),
+    ]);
+    expect(answers.map((answer) => answer.statusCode)).toEqual([200, 200, 200]);
+    expect((await gifts(patient)).balance).toBe(60);
+    const [{ n }] = (await t.db.query<{ n: number }>("SELECT count(*)::int AS n FROM redemptions WHERE user_id = $1", [
+      patient.user.id,
+    ])) as [{ n: number }];
+    expect(n).toBe(1);
+    const mine = await advantage(patient, campaign.id);
+    expect(mine).toMatchObject({ state: "claimed", qr: null });
+    await call("POST", `/v1/gifts/${mine.redemptionId}/used`, undefined, patient.headers);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "used", code: null });
+    // Used: claiming again changes nothing.
+    await claim(patient, campaign.id);
+    expect((await gifts(patient)).balance).toBe(60);
+  });
+
+  it("gives each code to one person, and no more than there are", async () => {
+    const campaign = await createCampaign(await createOffer(2));
+    const patients = await Promise.all(Array.from({ length: 5 }, async () => (await unlockedPatient()).patient));
+    const answers = await Promise.all(patients.map((patient) => claim(patient, campaign.id)));
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 200, 409, 409, 409]);
+    const seen = await Promise.all(patients.map((patient) => advantage(patient, campaign.id)));
+    const codes = seen.flatMap(({ code }: { code: string | null }) => (code ? [code] : []));
     expect(new Set(codes).size).toBe(2);
+    expect(seen.filter(({ state }: { state: string }) => state === "unavailable")).toHaveLength(3);
     const refused = patients[answers.findIndex((answer) => answer.statusCode === 409)]!;
     expect((await gifts(refused)).balance).toBe(100);
   });
 
+  it("shares one code within its quota, with a QR code when the partner scans", async () => {
+    const offer = await createOffer(0, { sharedCode: "bloom-ete", quota: 2, showQr: true, cost: 0, kind: "coupon" });
+    expect((await call("POST", `/v1/admin/offers/${offer}/status`, { status: "published" })).statusCode).toBe(200);
+    expect((await call("POST", `/v1/admin/offers/${offer}/codes`, { generate: 5 })).statusCode).toBe(409);
+    const campaign = await createCampaign(offer);
+    const patients = await Promise.all(Array.from({ length: 3 }, async () => (await unlockedPatient()).patient));
+    const answers = await Promise.all(patients.map((patient) => claim(patient, campaign.id, { cost: 0 })));
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 200, 409]);
+    const mine = await advantage(patients[answers.findIndex(({ statusCode }) => statusCode === 200)]!, campaign.id);
+    expect(mine.code).toBe("BLOOM-ETE");
+    expect(mine.qr).toHaveLength(mine.qr[0].length);
+    expect(mine.qr.join("")).toMatch(/^[01]+$/);
+    const other = offerBody(
+      (await call("GET", "/v1/admin/gifts")).json().offers.find((o: { id: string }) => o.id === offer).partnerId,
+      {
+        sharedCode: "AUTRE-CODE",
+        quota: 5,
+      },
+    );
+    expect((await call("PUT", `/v1/admin/offers/${offer}`, other)).statusCode).toBe(409);
+  });
+
   it("cannot spend the same points twice at the same moment", async () => {
-    const patient = await readyPatient(50);
-    const [one, two] = [await createOffer(), await createOffer()];
-    const answers = await Promise.all([redeem(patient, one), redeem(patient, two)]);
+    const [one, two] = [await createCampaign(await createOffer()), await createCampaign(await createOffer())];
+    const { patient } = await unlockedPatient(50);
+    const answers = await Promise.all([claim(patient, one.id), claim(patient, two.id)]);
     expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
     expect((await gifts(patient)).balance).toBe(10);
   });
 
-  it("refuses without enough points, before or after the offer, or once it is withdrawn", async () => {
-    const patient = await readyPatient(39);
-    expect((await redeem(patient, await createOffer())).json().error).toContain("manque des points");
-    const rich = await readyPatient();
-    expect((await redeem(rich, await createOffer(1, { startsOn: inDays(2) }))).statusCode).toBe(404);
-    const offer = await createOffer();
-    await call("POST", `/v1/admin/offers/${offer}/status`, { status: "archived" });
-    expect((await redeem(rich, offer)).statusCode).toBe(404);
-    const closed = await createOffer();
+  it("refuses without the object, without points, or while everything is switched off", async () => {
+    const campaign = await createCampaign(await createOffer());
+    expect((await claim(await readyPatient(), campaign.id)).statusCode).toBe(403);
+    const { patient: poor } = await unlockedPatient(39);
+    expect((await claim(poor, campaign.id)).json().error).toContain("manque des points");
+    const { patient } = await unlockedPatient();
     await configure({ enabled: false });
-    expect((await redeem(rich, closed)).statusCode).toBe(409);
+    expect((await claim(patient, campaign.id)).statusCode).toBe(409);
+    expect((await gifts(patient)).advantages[0].state).toBe("unavailable");
+    expect(
+      (await call("POST", `/v1/garden/advantages/${campaign.id}/claim`, { cost: 40, adult: true }, {})).statusCode,
+    ).toBe(401);
   });
 
   it("is for adults, on an account that is neither new nor unconfirmed", async () => {
-    const offer = await createOffer(5);
-    const fresh = await readyPatient();
+    const campaign = await createCampaign(await createOffer(5));
+    const { patient: fresh } = await unlockedPatient();
     await t.db.query("UPDATE users SET created_at = now() WHERE id = $1", [fresh.user.id]);
     expect((await gifts(fresh)).openFrom).toBe(inDays(7));
-    expect((await redeem(fresh, offer)).statusCode).toBe(403);
-    const unconfirmed = await readyPatient();
+    expect((await claim(fresh, campaign.id)).statusCode).toBe(403);
+    const { patient: unconfirmed } = await unlockedPatient();
     await t.db.query("UPDATE users SET email_verified_at = NULL WHERE id = $1", [unconfirmed.user.id]);
-    expect((await redeem(unconfirmed, offer)).statusCode).toBe(403);
-    const minor = await readyPatient();
+    expect((await claim(unconfirmed, campaign.id)).statusCode).toBe(403);
+    const { patient: minor } = await unlockedPatient();
     await call("PUT", "/v1/profile", { ageRange: "13-17" }, minor.headers);
-    expect((await redeem(minor, offer)).json().error).toContain("adultes");
+    expect((await claim(minor, campaign.id)).json().error).toContain("adultes");
+  });
+
+  it("shows nobody else's advantages, and nobody else can use them", async () => {
+    const campaign = await createCampaign(await createOffer());
+    const { patient: one } = await unlockedPatient();
+    await claim(one, campaign.id);
+    const { redemptionId, code } = await advantage(one, campaign.id);
+    const { patient: two } = await unlockedPatient();
+    expect(JSON.stringify(await gifts(two))).not.toContain(code);
+    expect((await call("POST", `/v1/gifts/${redemptionId}/used`, undefined, two.headers)).statusCode).toBe(404);
+    expect((await advantage(one, campaign.id)).state).toBe("claimed");
   });
 
   it("gives the points back when a partner refuses a code, and never gives that code again", async () => {
-    const patient = await readyPatient();
     const offer = await createOffer(1);
-    await redeem(patient, offer);
-    const { code } = (await gifts(patient)).mine[0];
+    const campaign = await createCampaign(offer);
+    const { patient } = await unlockedPatient();
+    await claim(patient, campaign.id);
+    const { code } = await advantage(patient, campaign.id);
     expect((await call("POST", `/v1/admin/offers/${offer}/refund`, { code: code.toLowerCase() })).statusCode).toBe(200);
     expect((await call("POST", `/v1/admin/offers/${offer}/refund`, { code })).statusCode).toBe(404);
-    const view = await gifts(patient);
-    expect(view.balance).toBe(100);
-    expect(view.mine[0]).toMatchObject({ status: "refunded", code: null });
-    expect(view.offers.find((item: { id: string }) => item.id === offer).soldOut).toBe(true);
+    expect((await gifts(patient)).balance).toBe(100);
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "refunded", code: null });
+    const { patient: next } = await unlockedPatient();
+    expect((await advantage(next, campaign.id)).state).toBe("unavailable");
+  });
+});
+
+describe("campaigns in the dashboard", () => {
+  const save = (body: object) => call("POST", "/v1/admin/campaigns", body);
+
+  it("links any object without a new version of the app, one campaign at a time", async () => {
+    const first = await createCampaign(null, { points: 5 });
+    const second = (await save(campaignBody(first.objectSlug, null, { points: 9 }))).json().id;
+    const publish = () => call("POST", `/v1/admin/campaigns/${second}/status`, { status: "published" });
+    expect((await publish()).json().error).toContain("déjà une campagne");
+    await pause(first.id);
+    expect((await publish()).statusCode).toBe(200);
+  });
+
+  it("refuses a campaign that gives nothing, an unknown object, a seed, or an offer not ready", async () => {
+    const object = await nextObject();
+    expect((await save(campaignBody(object, null))).statusCode).toBe(400);
+    expect((await save(campaignBody("inconnu", null, { points: 5 }))).statusCode).toBe(422);
+    const [seed] = await t.db.query<{ slug: string }>(
+      "SELECT slug FROM garden_objects WHERE kind = 'seed' OR NOT active LIMIT 1",
+    );
+    expect((await save(campaignBody(seed!.slug, null, { points: 5 }))).statusCode).toBe(422);
+    const { id } = (await save(campaignBody(object, await createOffer(0)))).json();
+    expect((await call("POST", `/v1/admin/campaigns/${id}/status`, { status: "published" })).json().error).toContain(
+      "publiée",
+    );
+  });
+
+  it("protects what patients already unlocked", async () => {
+    const campaign = await createCampaign(null, { points: 20, goal: 1 });
+    await unlockedPatient(0);
+    const edit = (patch: object) =>
+      call(
+        "PUT",
+        `/v1/admin/campaigns/${campaign.id}`,
+        campaignBody(campaign.objectSlug, null, { points: 20, ...patch }),
+      );
+    expect((await edit({ points: 5 })).statusCode).toBe(409);
+    expect((await edit({ goal: 4 })).statusCode).toBe(409);
+    expect((await edit({ endsOn: inDays(30), name: "Prolongée" })).statusCode).toBe(200);
+  });
+
+  it("only shows totals, and hides the small ones", async () => {
+    const campaign = await createCampaign(await createOffer(9));
+    const find = async () =>
+      (await call("GET", "/v1/admin/gifts")).json().campaigns.find((item: { id: string }) => item.id === campaign.id);
+    expect(await find()).toMatchObject({ unlocked: 0, viewed: 0, claimed: 0 });
+    const { patient } = await unlockedPatient();
+    await call("POST", `/v1/garden/advantages/${campaign.id}/view`, undefined, patient.headers);
+    // Between one and four: "fewer than five".
+    expect(await find()).toMatchObject({ unlocked: null, viewed: null, claimed: 0 });
+    for (let index = 0; index < 4; index += 1) await unlockedPatient();
+    expect((await find()).unlocked).toBe(5);
+  });
+
+  it("leaks no health information nor identity", async () => {
+    const campaign = await createCampaign(await createOffer());
+    const { patient } = await unlockedPatient();
+    await claim(patient, campaign.id);
+    const { body } = await call("GET", "/v1/admin/gifts");
+    for (const secret of [patient.email, patient.user.id, "life_stages", "lifeStages", "age_range"])
+      expect(body).not.toContain(secret);
+    const columns = await t.db.query<{ column_name: string }>(
+      "SELECT column_name FROM information_schema.columns WHERE table_name IN ('campaigns', 'campaign_unlocks', 'offers', 'offer_codes', 'partners', 'redemptions', 'point_transactions')",
+    );
+    expect(
+      columns
+        .map(({ column_name }) => column_name)
+        .filter((name) => /stage|cycle|pregnan|symptom|topic|health/.test(name)),
+    ).toEqual([]);
   });
 });
 
@@ -271,12 +609,12 @@ describe("holes that must stay closed", () => {
   });
 
   it("never charges another price than the one she accepted, nor someone who did not declare being an adult", async () => {
-    const patient = await readyPatient();
-    const offer = await createOffer(2, { cost: 60 });
-    expect((await redeem(patient, offer)).json().error).toContain("prix");
-    expect((await redeem(patient, offer, randomUUID(), { cost: 60, adult: false })).statusCode).toBe(400);
+    const campaign = await createCampaign(await createOffer(2, { cost: 60 }));
+    const { patient } = await unlockedPatient();
+    expect((await claim(patient, campaign.id)).json().error).toContain("changer");
+    expect((await claim(patient, campaign.id, { cost: 60, adult: false })).statusCode).toBe(400);
     expect((await gifts(patient)).balance).toBe(100);
-    expect((await redeem(patient, offer, randomUUID(), { cost: 60 })).json().balance).toBe(40);
+    expect((await claim(patient, campaign.id, { cost: 60 })).json().balance).toBe(40);
   });
 
   it("refuses the same code in two offers of one partner, and a change of partner once there are codes", async () => {
@@ -370,8 +708,9 @@ describe("dashboard", () => {
 
   it("gives the partner a list of codes without anyone's name, and protects a promised date", async () => {
     const offer = await createOffer(2);
-    const patient = await readyPatient();
-    await redeem(patient, offer);
+    const campaign = await createCampaign(offer);
+    const { patient } = await unlockedPatient();
+    await claim(patient, campaign.id);
     const list = await call("GET", `/v1/admin/offers/${offer}/codes`);
     expect(
       list
@@ -389,14 +728,15 @@ describe("dashboard", () => {
   });
 
   it("exports her points and gifts, and deletes them with the account", async () => {
-    const patient = await readyPatient();
     const offer = await createOffer(1);
-    await redeem(patient, offer);
+    const campaign = await createCampaign(offer);
+    const { patient } = await unlockedPatient();
+    await claim(patient, campaign.id);
     const file = (await call("GET", "/v1/me/export", undefined, patient.headers)).json();
     expect(file.points).toHaveLength(2);
     expect(file.gifts[0].title).toBe("Rouge à lèvres offert");
     expect((await call("DELETE", "/v1/me", { password: "motdepasse-test" }, patient.headers)).statusCode).toBe(200);
-    for (const table of ["point_transactions", "redemptions"])
+    for (const table of ["point_transactions", "redemptions", "campaign_unlocks"])
       expect(await t.db.query(`SELECT 1 FROM ${table} WHERE user_id = $1`, [patient.user.id])).toHaveLength(0);
     // The code was given: it stays taken.
     const [code] = await t.db.query<{ taken: boolean }>(

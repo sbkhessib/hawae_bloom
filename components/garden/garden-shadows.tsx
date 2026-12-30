@@ -2,32 +2,27 @@
 import { useEffect, useMemo } from "react";
 import {
   BufferGeometry,
-  Euler,
+  Color,
+  CustomBlending,
+  EqualStencilFunc,
   Float32BufferAttribute,
+  IncrementStencilOp,
   Matrix4,
   MeshBasicMaterial,
-  Quaternion,
-  IncrementStencilOp,
-  Vector3,
+  SrcColorFactor,
+  ZeroFactor,
 } from "three";
 import type { Ambience } from "./garden-ambience";
-import { SHADOW_STENCIL } from "./garden-terrain";
+import { gardenGeometry } from "./garden-geometry";
+import type { PlacedItem } from "./garden-items";
 
 /**
  * Shadows without a shadow map (unreliable and costly on small phones):
- * - each object's own shape, flattened on the ground away from the sun;
+ * - each object's own shape, flattened on its ground away from the sun;
  * - a soft dark spot right under it, which makes it stand on the grass.
- * Economy mode keeps the soft spots only (one draw call).
+ * Drawn right after the ground and before the objects, without depth test: the
+ * relief never cuts them, the objects always cover them.
  */
-export type ShadowItem = {
-  id: string;
-  geometry: BufferGeometry;
-  fit: number;
-  x: number;
-  z: number;
-  /** Radians. */
-  rotation: number;
-};
 
 /** Low suns would draw shadows across the whole garden. */
 const MAX_SLOPE = 0.75;
@@ -43,18 +38,54 @@ export function shadowProjection(sun: readonly [number, number, number]): Matrix
   return new Matrix4().set(1, sx, 0, 0, 0, 0, 0, GROUND, 0, sz, 1, 0, 0, 0, 0, 1);
 }
 
-/** Soft spots under every object, in one geometry; the fourth colour value is the opacity. */
-export function contactGeometry(items: readonly ShadowItem[]): BufferGeometry {
+/** Multiplies the ground by a tint: shadows keep the colour of the grass. */
+const tint = (color: string, opacity: number) => new Color("#FFFFFF").lerp(new Color(color), opacity);
+
+export function useCastShadow(ambience: Ambience, enabled: boolean) {
+  const shadow = useMemo(() => {
+    if (!enabled) return null;
+    const material = new MeshBasicMaterial({
+      color: tint(ambience.shadow.color, ambience.shadow.opacity),
+      blending: CustomBlending,
+      blendSrc: ZeroFactor,
+      blendDst: SrcColorFactor,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      // Each pixel is darkened once, even where shapes overlap (where the phone has a stencil buffer).
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: EqualStencilFunc,
+      stencilZPass: IncrementStencilOp,
+    });
+    return { material, projection: shadowProjection(ambience.sun.position) };
+  }, [ambience, enabled]);
+  useEffect(() => () => shadow?.material.dispose(), [shadow]);
+  return shadow;
+}
+
+export type Spot = { x: number; y: number; z: number; radius: number };
+
+export const spotsOf = (items: readonly PlacedItem[]): Spot[] =>
+  items.map((item) => {
+    const { geometry } = gardenGeometry(item.shape, item.growth, 6);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const box = geometry.boundingBox!;
+    const radius = Math.min(0.72, (Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2) * item.fit + 0.07);
+    return { x: item.x, y: item.y, z: item.z, radius };
+  });
+
+/** Soft spots under every object, in one geometry; white leaves the ground as it is. */
+export function contactGeometry(spots: readonly Spot[], shadow: { color: string; opacity: number }): BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   const steps = 14;
-  for (const item of items) {
-    if (!item.geometry.boundingBox) item.geometry.computeBoundingBox();
-    const box = item.geometry.boundingBox!;
-    const radius = Math.min(0.72, (Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2) * item.fit + 0.07);
+  for (const { x, y, z, radius } of spots) {
     const point = (angle: number, r: number, alpha: number) => {
-      positions.push(item.x + Math.cos(angle) * r, GROUND / 2, item.z + Math.sin(angle) * r);
-      colors.push(0, 0, 0, alpha);
+      positions.push(x + Math.cos(angle) * r, y + GROUND, z + Math.sin(angle) * r);
+      const shade = tint(shadow.color, Math.min(1, alpha * shadow.opacity * 1.3));
+      colors.push(shade.r, shade.g, shade.b);
     };
     for (let step = 0; step < steps; step += 1) {
       const [a, c] = [(step / steps) * Math.PI * 2, ((step + 1) / steps) * Math.PI * 2];
@@ -72,82 +103,26 @@ export function contactGeometry(items: readonly ShadowItem[]): BufferGeometry {
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(colors, 4));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
   return geometry;
 }
 
-export function Shadows({
-  items,
-  ambience,
-  economy,
-}: {
-  items: readonly ShadowItem[];
-  ambience: Ambience;
-  economy: boolean;
-}) {
-  const { color, opacity } = ambience.shadow;
-  const contact = useMemo(() => contactGeometry(items), [items]);
-  useEffect(() => () => contact.dispose(), [contact]);
-  const [spot, cast] = useMemo(
-    () => [
-      new MeshBasicMaterial({
-        color,
-        vertexColors: true,
-        transparent: true,
-        opacity: opacity * 1.2,
-        depthWrite: false,
-      }),
-      // Each pixel is darkened once, even where shapes overlap.
-      new MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        ...SHADOW_STENCIL,
-        stencilZPass: IncrementStencilOp,
-      }),
-    ],
-    [color, opacity],
-  );
-  useEffect(
-    () => () => {
-      spot.dispose();
-      cast.dispose();
-    },
-    [spot, cast],
-  );
-  const matrices = useMemo(() => {
-    const projection = shadowProjection(ambience.sun.position);
-    return items.map((item) =>
-      projection
-        .clone()
-        .multiply(
-          new Matrix4().compose(
-            new Vector3(item.x, 0, item.z),
-            new Quaternion().setFromEuler(new Euler(0, item.rotation, 0)),
-            new Vector3(item.fit, item.fit, item.fit),
-          ),
-        ),
-    );
-  }, [items, ambience.sun.position]);
-
+export function ContactSpots({ items, ambience }: { items: readonly PlacedItem[]; ambience: Ambience }) {
+  const geometry = useMemo(() => contactGeometry(spotsOf(items), ambience.shadow), [items, ambience.shadow]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <>
-      <mesh geometry={contact} material={spot} renderOrder={1} raycast={() => null} />
-      {economy
-        ? null
-        : items.map((item, index) => (
-            <mesh
-              key={item.id}
-              geometry={item.geometry}
-              material={cast}
-              matrix={matrices[index]}
-              matrixAutoUpdate={false}
-              frustumCulled={false}
-              renderOrder={2}
-              raycast={() => null}
-            />
-          ))}
-    </>
+    <mesh geometry={geometry} renderOrder={-2} frustumCulled={false} raycast={() => null}>
+      {/* Not "transparent" for the renderer: it would be drawn after the objects. */}
+      <meshBasicMaterial
+        vertexColors
+        blending={CustomBlending}
+        blendSrc={ZeroFactor}
+        blendDst={SrcColorFactor}
+        toneMapped={false}
+        depthTest={false}
+        depthWrite={false}
+        fog={false}
+      />
+    </mesh>
   );
 }

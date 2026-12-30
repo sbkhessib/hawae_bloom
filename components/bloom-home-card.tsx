@@ -57,7 +57,7 @@ export function BloomHomeCard() {
               compact
               garden={bloom.snapshot.garden}
               selectedItemId={null}
-              placing={false}
+              placing={null}
               onSelectItem={() => undefined}
               onSelectCell={() => undefined}
             />

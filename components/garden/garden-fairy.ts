@@ -9,7 +9,19 @@ import {
   TorusGeometry,
 } from "three";
 import type { ObjectShape } from "@/shared/types";
-import { blade, Builder, cluster, darken, type Glow, lighten, PALETTE, pot, ring, type V3 } from "./garden-kit";
+import {
+  blade,
+  Builder,
+  cluster,
+  darken,
+  type Glow,
+  lighten,
+  PALETTE,
+  pot,
+  ring,
+  trunk as bark,
+  type V3,
+} from "./garden-kit";
 
 /**
  * "Secret Garden" models (catalogue v2): a soft fairy-tale style in the same
@@ -67,7 +79,7 @@ export function fairyTree(
   const height = shape.height * (0.4 + 0.6 * growth);
   const trunk = height * 0.42;
   const roots = shape.fruitColor ?? GOLD_LIGHT;
-  b.add(new CylinderGeometry(height * 0.06, height * 0.12, trunk, 7), shape.trunkColor, [0, trunk / 2, 0]);
+  bark(b, trunk * 1.06, height * 0.1, height * 0.055, shape.trunkColor);
   for (let index = 0; index < 6; index += 1) {
     const yaw = (index / 6) * Math.PI * 2 + 0.3;
     b.add(
@@ -195,7 +207,7 @@ export function fairyPlant(
         const x = (rng() - 0.5) * 0.62;
         const y = rng() * height * 0.85 + 0.04;
         b.add(
-          new OctahedronGeometry(0.035, 0),
+          new DodecahedronGeometry(0.036, 0),
           index % 2 ? shape.color : darken(shape.color, 0.15),
           [x, y, -0.05],
           [0, rng(), 0.3],

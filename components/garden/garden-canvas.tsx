@@ -1,14 +1,17 @@
 import { Canvas } from "@react-three/fiber";
+import { FOV } from "./garden-camera";
+import { QUALITY } from "./garden-quality";
 import { GardenSceneContent, type SceneProps } from "./garden-scene";
 
 /** Web canvas (WebGL). The native version lives in garden-canvas.native.tsx. */
 export function GardenCanvas(props: SceneProps) {
+  const profile = QUALITY[props.quality];
   return (
     <Canvas
-      orthographic
-      camera={{ position: [20, 16, 20], zoom: 30, near: 0.1, far: 200 }}
-      dpr={props.economy ? 1 : [1, 2]}
-      gl={{ stencil: true, antialias: !props.economy, powerPreference: props.economy ? "low-power" : "default" }}
+      camera={{ fov: FOV, near: 0.2, far: 320, position: [5, 7, 11] }}
+      frameloop={!props.active ? "never" : profile.cap ? "demand" : "always"}
+      dpr={[1, profile.dpr]}
+      gl={{ stencil: true, antialias: true, powerPreference: "default" }}
       style={{ width: "100%", height: "100%" }}
     >
       <GardenSceneContent {...props} />
@@ -20,7 +23,7 @@ export function isThreeDSupported(): boolean {
   if (typeof document === "undefined") return false;
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+    return Boolean(canvas.getContext("webgl2"));
   } catch {
     return false;
   }

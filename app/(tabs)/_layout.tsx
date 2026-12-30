@@ -6,6 +6,7 @@ import { useAuth } from "@/src/state/auth-context";
 import { useCycle } from "@/src/state/cycle-context";
 import { usePreferences } from "@/src/state/preferences-context";
 import { usePatientData } from "@/src/state/patient-data-context";
+import { useImmersed } from "@/src/state/immersion";
 import { tTabs } from "@/src/i18n/texts/tabs";
 import { colors } from "@/src/theme/colors";
 
@@ -25,6 +26,7 @@ export default function TabsLayout() {
   const cycle = useCycle();
   const { resolvedTheme } = usePreferences();
   const patientData = usePatientData();
+  const immersed = useImmersed();
 
   if (!auth.hydrated || !cycle.hydrated || !patientData.hydrated) return <LoadingView />;
   if (!auth.user) return <Redirect href="/auth" />;
@@ -43,7 +45,7 @@ export default function TabsLayout() {
           // Six short names under the icons: enlarged, they would run into each other.
           tabBarAllowFontScaling: false,
           tabBarLabelStyle: styles.label,
-          tabBarStyle: [styles.bar, resolvedTheme === "dark" && styles.barDark],
+          tabBarStyle: [styles.bar, resolvedTheme === "dark" && styles.barDark, immersed && styles.hidden],
           tabBarIcon: ({ color, focused }) => {
             const pair = icons[route.name as keyof typeof icons] ?? icons.index;
             return (
@@ -77,6 +79,8 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   barDark: { backgroundColor: "#173536", borderTopColor: "#29494A" },
+  /** Garden without any interface: a touch brings everything back. */
+  hidden: { display: "none" },
   label: { fontSize: 11, fontWeight: "800" },
   iconWrap: { width: 32, height: 27, alignItems: "center", justifyContent: "center", borderRadius: 11 },
   iconWrapActive: { backgroundColor: colors.tealSoft },

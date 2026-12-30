@@ -126,6 +126,14 @@
       ],
       "expo-asset",
       [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
         "expo-local-authentication",
         {
           "faceIDPermission": "Hawae Bloom utilise Face ID pour déverrouiller l’application, si vous l’activez."

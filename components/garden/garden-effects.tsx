@@ -1,22 +1,20 @@
 /* eslint-disable react/no-unknown-property -- three.js props (position, args, attach…) are valid on react-three-fiber elements. */
-/* eslint-disable react-hooks/immutability -- three.js objects are animated by mutation inside useFrame, the react-three-fiber pattern. */
-import { useFrame, useThree } from "@react-three/fiber";
+
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
-  Color,
   DataTexture,
-  Fog,
   LinearFilter,
   Points,
   PointsMaterial,
   RGBAFormat,
-  SRGBColorSpace,
 } from "three";
 import { createRng } from "@/shared/random";
 import type { Ambience } from "./garden-ambience";
+import { WATER_LEVEL, type Land } from "./garden-land";
 
 /** Soft round light, generated once (no image asset). */
 function makeGlowTexture() {
@@ -41,47 +39,10 @@ function makeGlowTexture() {
   return texture;
 }
 
-/**
- * With an orthographic camera, point sizes are in screen pixels: convert a
- * size in world units with the camera zoom (pixels per unit) and pixel ratio.
- */
-function pixelSize(worldSize: number, zoom: number, pixelRatio: number) {
-  return worldSize * zoom * pixelRatio;
-}
-
 let glowTexture: DataTexture | null = null;
 const getGlowTexture = () => (glowTexture ??= makeGlowTexture());
 
-/** Vertical sky gradient as the scene background, plus a soft haze. */
-export function Sky({ ambience }: { ambience: Ambience }) {
-  const scene = useThree((state) => state.scene);
-  useEffect(() => {
-    const [top, middle, bottom] = ambience.sky.map((hex) => new Color(hex));
-    const height = 32;
-    const data = new Uint8Array(height * 4);
-    for (let row = 0; row < height; row += 1) {
-      const t = row / (height - 1); // 0 = bottom, 1 = top
-      const color = t < 0.5 ? bottom.clone().lerp(middle, t * 2) : middle.clone().lerp(top, (t - 0.5) * 2);
-      // The texture holds display colours, while three.js mixes linear ones.
-      color.convertLinearToSRGB();
-      data.set([color.r * 255, color.g * 255, color.b * 255, 255], row * 4);
-    }
-    const texture = new DataTexture(data, 1, height, RGBAFormat);
-    texture.colorSpace = SRGBColorSpace;
-    texture.magFilter = LinearFilter;
-    texture.needsUpdate = true;
-    scene.background = texture;
-    scene.fog = ambience.fog ? new Fog(ambience.fog.color, ambience.fog.near, ambience.fog.far) : null;
-    return () => {
-      scene.background = null;
-      scene.fog = null;
-      texture.dispose();
-    };
-  }, [scene, ambience]);
-  return null;
-}
-
-/** Fireflies at dusk, sparkles at night, light pollen at dawn. */
+/** Fireflies in the evening, light pollen in the morning. */
 export function Motes({
   ambience,
   extent,
@@ -112,11 +73,9 @@ export function Motes({
   useEffect(() => () => geometry.dispose(), [geometry]);
   const points = useRef<Points>(null);
 
-  useFrame(({ clock, camera, gl }) => {
-    if (!points.current || !motes) return;
+  useFrame(({ clock }) => {
+    if (!points.current || !motes || !animate) return;
     const material = points.current.material as PointsMaterial;
-    material.size = pixelSize(motes.size, camera.zoom, gl.getPixelRatio());
-    if (!animate) return;
     const time = clock.getElapsedTime();
     const attribute = points.current.geometry.getAttribute("position") as BufferAttribute;
     for (let index = 0; index < count; index += 1) {
@@ -138,8 +97,8 @@ export function Motes({
       <pointsMaterial
         map={getGlowTexture()}
         color={motes.color}
-        size={1}
-        sizeAttenuation={false}
+        size={motes.size}
+        sizeAttenuation
         transparent
         opacity={0.85}
         depthWrite={false}
@@ -167,10 +126,8 @@ export function Halos({
   }, [positions]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const material = useRef<PointsMaterial>(null);
-  useFrame(({ clock, camera, gl }) => {
-    if (!material.current || !ambience.halo) return;
-    material.current.size = pixelSize(0.95, camera.zoom, gl.getPixelRatio());
-    if (!animate) return;
+  useFrame(({ clock }) => {
+    if (!material.current || !ambience.halo || !animate) return;
     material.current.opacity = ambience.halo.opacity * (0.8 + Math.sin(clock.getElapsedTime() * 0.9) * 0.2);
   });
   if (!ambience.halo || positions.length === 0) return null;
@@ -180,8 +137,8 @@ export function Halos({
         ref={material}
         map={getGlowTexture()}
         color={ambience.halo.color}
-        size={1}
-        sizeAttenuation={false}
+        size={1.1}
+        sizeAttenuation
         transparent
         opacity={ambience.halo.opacity}
         depthWrite={false}
@@ -189,5 +146,61 @@ export function Halos({
         fog={false}
       />
     </points>
+  );
+}
+
+/** Warm light on the ground around lanterns: painted, without any real lamp to calculate. */
+export function LightPools({
+  positions,
+  strength,
+  land,
+}: {
+  positions: [number, number, number][];
+  strength: number;
+  land: Land;
+}) {
+  const geometry = useMemo(() => {
+    const [points, colors]: [number[], number[]] = [[], []];
+    const steps = 20;
+    for (const [x, , z] of positions) {
+      const at = (step: number, radius: number, light: number) => {
+        const angle = (step / steps) * Math.PI * 2;
+        const [px, pz] = [x + Math.cos(angle) * radius, z + Math.sin(angle) * radius];
+        points.push(px, Math.max(land.height(px, pz), WATER_LEVEL) + 0.03, pz);
+        colors.push(light, light * 0.5, light * 0.16);
+      };
+      for (let step = 0; step < steps; step += 1)
+        for (const [from, to, a, b] of [
+          [0, 0.5, 0.26, 0.15],
+          [0.5, 1.45, 0.15, 0],
+        ] as const) {
+          at(step, from, a);
+          at(step + 1, to, b);
+          at(step, to, b);
+          if (from === 0) continue;
+          at(step, from, a);
+          at(step + 1, from, a);
+          at(step + 1, to, b);
+        }
+    }
+    const built = new BufferGeometry();
+    built.setAttribute("position", new BufferAttribute(new Float32Array(points), 3));
+    built.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
+    return built;
+  }, [positions, land]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  if (!positions.length || strength <= 0) return null;
+  return (
+    <mesh geometry={geometry} renderOrder={2} raycast={() => null}>
+      <meshBasicMaterial
+        vertexColors
+        transparent
+        opacity={strength}
+        depthWrite={false}
+        fog={false}
+        toneMapped={false}
+        blending={AdditiveBlending}
+      />
+    </mesh>
   );
 }

@@ -12,7 +12,20 @@ import { createRng } from "@/shared/random";
 import type { ObjectShape } from "@/shared/types";
 import { buildTreasure, crownDetails, fairyPlant, fairyStructure, fairyTree, ladybug } from "./garden-fairy";
 import { datePalm, tunisianAnimal, tunisianStructure } from "./garden-tunisia";
-import { blade, Builder, cluster, darken, type Glow, lighten, PALETTE, pot, ring, stem, type V3 } from "./garden-kit";
+import {
+  blade,
+  Builder,
+  cluster,
+  darken,
+  type Glow,
+  lighten,
+  PALETTE,
+  pot,
+  ring,
+  stem,
+  trunk as bark,
+  type V3,
+} from "./garden-kit";
 
 export { GARDEN_MATERIAL, type Glow } from "./garden-kit";
 
@@ -199,12 +212,7 @@ function buildTree(
     // Gnarled twin trunk, silvery foliage in loose clumps.
     for (const side of [-1, 1]) {
       b.frame([side * 0.03, 0, 0], [0, 0, side * 0.22], () => {
-        b.add(
-          new CylinderGeometry(height * 0.035, height * 0.065, trunk * 1.1, 5),
-          shape.trunkColor,
-          [0, trunk * 0.55, 0],
-          [0, side, 0],
-        );
+        bark(b, trunk * 1.12, height * 0.06, height * 0.034, shape.trunkColor, side * 0.16);
       });
     }
     b.add(new CylinderGeometry(height * 0.08, height * 0.1, 0.12, 6), darken(shape.trunkColor, 0.15), [0, 0.06, 0]);
@@ -232,7 +240,7 @@ function buildTree(
     return null;
   }
 
-  b.add(new CylinderGeometry(height * 0.04, height * 0.07, trunk, 6), shape.trunkColor, [0, trunk / 2, 0]);
+  bark(b, trunk * 1.08, height * 0.06, height * 0.036, shape.trunkColor);
 
   if (form === "weeping") {
     // Willow: rounded top and long drooping strands.
@@ -289,8 +297,8 @@ function buildTree(
       shape,
       (random) => {
         const yaw = random() * Math.PI * 2;
-        const r = height * (0.18 + random() * 0.14) * spread;
-        return [Math.sin(yaw) * r, trunk + height * (0.15 + random() * 0.3), Math.cos(yaw) * r];
+        const r = height * (0.2 + random() * 0.07) * spread;
+        return [Math.sin(yaw) * r, trunk + height * (0.12 + random() * 0.2), Math.cos(yaw) * r];
       },
       rng,
     );

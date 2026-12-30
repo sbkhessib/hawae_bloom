@@ -86,13 +86,33 @@ Le jardin est donc **plus lourd qu'avant en haute qualité**. C'est pourquoi la 
 
 ## 7. Vérifié
 
-- 524 tests de l'app et 129 du serveur, ces derniers aussi sur PostgreSQL 17.
+- 528 tests de l'app et 129 du serveur, ces derniers aussi sur PostgreSQL 17.
 - Paquets Android et iPhone construits (sans installation).
 - Parcours complet dans un navigateur, en français clair et en tunisien sombre à grande taille : ancien jardin de 52 objets, tourner, pincer, pivoter, immersion, nuit, promenade, décoration, pose au toucher, coupon récupéré, coupon validé à la caisse, objet toujours à sa place, hors connexion, plan simple.
 
 Méthodes appliquées : `r3f-best-practices` (aucun état React dans la boucle d'image, matériaux partagés, rendu à la demande), `3d-games` (deux niveaux de détail, regroupement, ombres simulées, caméra indépendante de la fréquence, budget d'image), `shader-techniques` (calculs dans les sommets, peu de lectures de texture).
 
-## 8. Reste à faire
+## 8. Second audit du moteur
+
+| Défaut trouvé                                                                                                 | Correction                                             |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| L'horloge de la bibliothèque 3D repart à zéro à chaque retour sur l'onglet : le niveau de détail restait figé | Horloge propre au jardin (`seconds`)                   |
+| Mémoire graphique jamais rendue : 129 tampons de plus après 24 changements de lumière                         | Positions libérées ; stable à 532 après 48 changements |
+| Le même jardin reçu du serveur reconstruisait tout le paysage                                                 | Comparaison du contenu : plus rien n'est refait        |
+| Le décor était recalculé à chaque appui sur l'écran                                                           | Écrit une seule fois                                   |
+| L'herbe restait claire dans l'ombre des objets                                                                | Elle s'assombrit avec le sol                           |
+| Les arbres, buissons et rochers du décor semblaient flotter                                                   | Ombres douces posées sur le relief                     |
+| Ombres anguleuses de près                                                                                     | Ombre du modèle détaillé près de l'œil                 |
+| Horizon légèrement penché                                                                                     | Mer prolongée au-delà de la vue                        |
+| Collines tranchées par le ruisseau                                                                            | Vraie vallée                                           |
+| Sentiers cassés aux virages                                                                                   | Courbes                                                |
+| Eau floue de près                                                                                             | Vaguelettes et filets de lumière                       |
+| Marque dorée cachée dans les arbres                                                                           | Placée au-dessus de chaque objet                       |
+| Lumière d'une lanterne tournée mal placée, sol trop blanc entre deux lampes                                   | Position tournée avec l'objet, lumière partagée        |
+
+Coût mesuré, 144 objets : 638 000 triangles en qualité haute (554 000 avant), 351 000 en équilibrée (329 000 avant).
+
+## 9. Reste à faire
 
 - **Essai sur de vrais téléphones**, Android d'entrée de gamme compris : fluidité, chaleur, batterie, mémoire, gestes, ombres, sons, zones de sécurité. Prioritaire.
 - Écouter les sons : ils ont été mesurés, pas entendus.

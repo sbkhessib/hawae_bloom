@@ -10,11 +10,13 @@ import {
   Matrix4,
   MeshBasicMaterial,
   SrcColorFactor,
+  Vector3,
   ZeroFactor,
 } from "three";
 import type { Ambience } from "./garden-ambience";
 import { gardenGeometry } from "./garden-geometry";
 import type { PlacedItem } from "./garden-items";
+import { smooth } from "./garden-land";
 
 /**
  * Shadows without a shadow map (unreliable and costly on small phones):
@@ -38,14 +40,17 @@ export function shadowProjection(sun: readonly [number, number, number]): Matrix
   return new Matrix4().set(1, sx, 0, 0, 0, 0, 0, GROUND, 0, sz, 1, 0, 0, 0, 0, 1);
 }
 
+/** Depth of the shadows her objects cast: the ground and its grass darken by the same amount. */
+export const CAST = 1.3;
+
 /** Multiplies the ground by a tint: shadows keep the colour of the grass. */
-const tint = (color: string, opacity: number) => new Color("#FFFFFF").lerp(new Color(color), opacity);
+export const tint = (color: string, opacity: number) => new Color("#FFFFFF").lerp(new Color(color), opacity);
 
 export function useCastShadow(ambience: Ambience, enabled: boolean) {
   const shadow = useMemo(() => {
     if (!enabled) return null;
     const material = new MeshBasicMaterial({
-      color: tint(ambience.shadow.color, ambience.shadow.opacity),
+      color: tint(ambience.shadow.color, ambience.shadow.opacity * CAST),
       blending: CustomBlending,
       blendSrc: ZeroFactor,
       blendDst: SrcColorFactor,
@@ -105,6 +110,42 @@ export function contactGeometry(spots: readonly Spot[], shadow: { color: string;
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
   return geometry;
+}
+
+/** Where an object throws its shadow: from its foot to the shadow of its top. */
+export type Shade = { x: number; z: number; tx: number; tz: number; radius: number };
+
+export function shadesOf(items: readonly PlacedItem[], sun: readonly [number, number, number]): Shade[] {
+  const tip = new Vector3();
+  const projection = shadowProjection(sun);
+  return items.map((item, index) => {
+    const { geometry } = gardenGeometry(item.shape, item.growth, 6);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const top = geometry.boundingBox!.max.y * item.fit;
+    // A crown is wide at the top, a bench everywhere.
+    tip.set(0, top * (item.shape.type === "tree" ? 0.72 : 0.6), 0).applyMatrix4(projection);
+    return {
+      x: item.x,
+      z: item.z,
+      tx: item.x + tip.x,
+      tz: item.z + tip.z,
+      radius: spotsOf([items[index]!])[0]!.radius,
+    };
+  });
+}
+
+/** How much a point is in the shade, 0 to 1: the grass darkens with the ground it grows on. */
+export function shadeAt(shades: readonly Shade[], x: number, z: number): number {
+  let most = 0;
+  for (const { x: ax, z: az, tx, tz, radius } of shades) {
+    if (Math.abs(x - ax) > 3 || Math.abs(z - az) > 3) continue;
+    const [dx, dz] = [tx - ax, tz - az];
+    const length = dx * dx + dz * dz;
+    const t = length < 1e-6 ? 0 : Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / length));
+    const away = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    most = Math.max(most, 1 - smooth(radius * 0.55, radius * 1.05, away));
+  }
+  return most;
 }
 
 export function ContactSpots({ items, ambience }: { items: readonly PlacedItem[]; ambience: Ambience }) {

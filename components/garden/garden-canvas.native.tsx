@@ -8,7 +8,7 @@ export function GardenCanvas(props: SceneProps) {
   const profile = QUALITY[props.quality];
   return (
     <Canvas
-      camera={{ fov: FOV, near: 0.2, far: 320, position: [5, 7, 11] }}
+      camera={{ fov: FOV, near: 0.3, far: 400, position: [5, 7, 11] }}
       frameloop={!props.active ? "never" : profile.cap ? "demand" : "always"}
       gl={{ antialias: profile.antialias }}
       style={{ flex: 1 }}

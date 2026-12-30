@@ -10,15 +10,14 @@ import type { Ambience } from "./garden-ambience";
 import { GardenBadge } from "./garden-badges";
 import { type GardenCamera } from "./garden-camera";
 import { Halos, LightPools, Motes } from "./garden-effects";
-import { CLEAR_VIEW } from "./garden-kit";
-import { gardenGeometry } from "./garden-geometry";
-import { Items, pickBoxes, placeItems } from "./garden-items";
+import { CLEAR_VIEW, seconds } from "./garden-kit";
+import { Items, lightOf, pickBoxes, placeItems, topOf } from "./garden-items";
 import { createLand, gridGeometry, toCell } from "./garden-land";
 import { Fish, Fountains, Petals, Sparkles, Visitors, Wind } from "./garden-life";
 import { Grass, Ground, Mist, Scenery, Sky, Water, Waterfall } from "./garden-nature";
 import { pickGround, pickItem } from "./garden-pick";
 import { nextQuality, QUALITY, type Quality } from "./garden-quality";
-import { ContactSpots, useCastShadow } from "./garden-shadows";
+import { ContactSpots, shadesOf, useCastShadow } from "./garden-shadows";
 
 /** Scene shared by the native and web canvases: one natural landscape around her objects. */
 export type SceneProps = {
@@ -90,17 +89,29 @@ function Metronome({ rate }: { rate: number }) {
   return null;
 }
 
+type Point = [number, number, number];
+const isPoint = (value: number[]): value is Point => value.length === 3;
 const NO_BIRTHS: ReadonlyMap<string, number> = new Map();
 
 export function GardenSceneContent(props: SceneProps) {
   const { garden, now, selectedItemId, ambience, camera: rig, building, placing } = props;
   const profile = QUALITY[props.quality];
   const animate = !props.reduceMotion;
-  const land = useMemo(() => createLand(garden), [garden]);
-  const items = useMemo(() => placeItems(garden.items, land, now), [garden.items, land, now]);
+  // The same garden received again from the server must not rebuild the landscape.
+  const { items: saved, terrain, unlockedZones } = garden;
+  const signature = JSON.stringify([
+    terrain,
+    unlockedZones,
+    saved.map(({ id, objectSlug, x, z, rotation }) => [id, objectSlug, x, z, rotation]),
+  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const land = useMemo(() => createLand({ items: saved, terrain, unlockedZones }), [signature]);
+  // Growth is counted in days: the hour of `now` does not matter.
+  const day = Math.floor(now.getTime() / 3_600_000);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const items = useMemo(() => placeItems(saved, land, now), [land, day]);
   const boxes = useMemo(() => pickBoxes(items), [items]);
   const shadow = useCastShadow(ambience, profile.shadows);
-  const clock = useThree((state) => state.clock);
   const size = useThree((state) => state.size);
   const view = useThree((state) => state.camera) as PerspectiveCamera;
 
@@ -111,8 +122,8 @@ export function GardenSceneContent(props: SceneProps) {
     const ids = new Set(garden.items.map(({ id }) => id));
     const fresh = known.current ? [...ids].filter((id) => !known.current!.has(id)) : [];
     known.current = ids;
-    if (fresh.length && fresh.length < 4 && animate) setBorn(new Map(fresh.map((id) => [id, clock.elapsedTime])));
-  }, [garden.items, clock, animate]);
+    if (fresh.length && fresh.length < 4 && animate) setBorn(new Map(fresh.map((id) => [id, seconds()])));
+  }, [garden.items, animate]);
 
   useEffect(() => {
     rig.obstacles = boxes
@@ -160,17 +171,25 @@ export function GardenSceneContent(props: SceneProps) {
   }, [building, placing, garden.unlockedZones, land]);
   useEffect(() => () => grid?.dispose(), [grid]);
 
-  // Objects with their own light (lanterns, lamps, glowing plants) and the rarest ones.
-  const halos = useMemo(
-    () =>
-      ambience.halo
-        ? items.flatMap(({ shape, rarity, x, y, z, fit }): [number, number, number][] => {
-            const { glow } = gardenGeometry(shape, 1, 6);
-            if (!glow && rarity !== "epic" && rarity !== "legendary") return [];
-            return [[x + (glow ? glow.at[0] * fit : 0), y + (glow ? Math.max(glow.at[1], 0.3) : 0.45) * fit, z]];
-          })
-        : [],
+  // Lanterns, lamps and glowing plants light the ground; the rarest objects only have a halo.
+  const lights = useMemo(
+    () => (ambience.halo ? items.map((item) => lightOf(item) ?? []).filter(isPoint) : []),
     [items, ambience.halo],
+  );
+  const halos = useMemo(
+    () => [
+      ...lights,
+      ...(ambience.halo
+        ? items
+            .filter((item) => !lightOf(item) && (item.rarity === "epic" || item.rarity === "legendary"))
+            .map(({ x, y, z, fit }): Point => [x, y + 0.45 * fit, z])
+        : []),
+    ],
+    [lights, items, ambience.halo],
+  );
+  const shades = useMemo(
+    () => (profile.shadows ? shadesOf(items, ambience.sun.position) : []),
+    [items, ambience.sun.position, profile.shadows],
   );
   const selected = items.find(({ id }) => id === selectedItemId);
   const grass = garden.terrain.groundColor;
@@ -198,15 +217,15 @@ export function GardenSceneContent(props: SceneProps) {
 
       <Ground land={land} grass={grass} profile={profile} />
       <ContactSpots items={items} ambience={ambience} />
-      <Scenery land={land} seed={seed} profile={profile} />
+      <Scenery land={land} seed={seed} profile={profile} ambience={ambience} />
       <Waterfall ambience={ambience} />
       <Water land={land} ambience={ambience} profile={profile} />
-      <Grass land={land} grass={grass} count={profile.grass} />
+      <Grass land={land} grass={grass} count={profile.grass} shades={shades} shadow={ambience.shadow} />
       <Mist land={land} ambience={ambience} layers={profile.near ? 3 : 1} />
 
       <Items items={items} near={profile.near} glow={ambience.glow} shadow={shadow} born={born} />
       <Sparkles items={items} born={born} />
-      <LightPools positions={halos} strength={ambience.halo ? ambience.halo.opacity : 0} land={land} />
+      <LightPools positions={lights} strength={ambience.halo ? ambience.halo.opacity : 0} land={land} />
       <Halos ambience={ambience} positions={halos} animate={animate} />
       <Motes ambience={ambience} extent={GRID_SIZE + 3} animate={animate} economy={!profile.life} />
       {animate && profile.life ? (
@@ -228,7 +247,7 @@ export function GardenSceneContent(props: SceneProps) {
             const badge = props.badges!.get(item.slug);
             return badge ? (
               <group key={item.id} position={[item.x, item.y, item.z]}>
-                <GardenBadge kind={badge} />
+                <GardenBadge kind={badge} top={topOf(item)} radius={Math.min(0.62, 0.3 + item.fit * 0.2)} />
               </group>
             ) : null;
           })

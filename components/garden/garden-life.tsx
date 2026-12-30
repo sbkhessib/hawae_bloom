@@ -17,7 +17,7 @@ import {
 import { createRng } from "@/shared/random";
 import type { Ambience } from "./garden-ambience";
 import type { PlacedItem } from "./garden-items";
-import { WIND } from "./garden-kit";
+import { seconds, WIND } from "./garden-kit";
 import { WATER_LEVEL, type Land } from "./garden-land";
 
 /**
@@ -103,10 +103,10 @@ function Winged({
       mesh.current?.setColorAt(index, color.set(colors[(index >> 1) % colors.length]!));
     if (mesh.current?.instanceColor) mesh.current.instanceColor.needsUpdate = true;
   }, [count, colors]);
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!mesh.current) return;
     for (let index = 0; index < count; index += 1) {
-      const pose = fly(index, clock.elapsedTime);
+      const pose = fly(index, seconds());
       write(mesh.current, index * 2, { ...pose, roll: pose.flap });
       write(mesh.current, index * 2 + 1, { ...pose, roll: -pose.flap, flip: -1 });
     }
@@ -206,17 +206,17 @@ export function Petals({ count }: { count: number }) {
     },
     [geometry, material],
   );
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!mesh.current) return;
     seeds.forEach(([phase, x, z, spin], index) => {
-      const life = (clock.elapsedTime * (0.045 + spin * 0.02) + phase) % 1;
+      const life = (seconds() * (0.045 + spin * 0.02) + phase) % 1;
       write(mesh.current!, index, {
         x: x + life * 3 + Math.sin(life * 14 + phase * 6) * 0.4,
         y: 3.6 - life * 3.9,
         z: z + Math.cos(life * 11 + phase * 9) * 0.4,
         yaw: life * 9 + phase * 6,
         pitch: Math.sin(life * 16 + spin * 6) * 0.9,
-        size: 1.1 * Math.min(1, life * 10, (1 - life) * 10),
+        size: 0.8 * Math.min(1, life * 10, (1 - life) * 10),
       });
     });
     mesh.current.instanceMatrix.needsUpdate = true;
@@ -255,16 +255,16 @@ export function Fish() {
       material.dispose();
     };
   }, [geometry, material]);
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!mesh.current) return;
     for (let index = 0; index < 5; index += 1) {
-      const t = clock.elapsedTime * (0.24 + index * 0.03) + index * 1.9;
+      const t = seconds() * (0.24 + index * 0.03) + index * 1.9;
       const [rx, rz] = [0.55 + (index % 3) * 0.32, 0.9 + (index % 2) * 0.6];
       write(mesh.current, index, {
         x: 5.5 + Math.cos(t) * rx,
         y: WATER_LEVEL - 0.05 - (index % 2) * 0.03,
         z: Math.sin(t) * rz,
-        yaw: Math.atan2(-Math.sin(t) * rx, Math.cos(t) * rz) + Math.sin(clock.elapsedTime * 5 + index) * 0.16,
+        yaw: Math.atan2(-Math.sin(t) * rx, Math.cos(t) * rz) + Math.sin(seconds() * 5 + index) * 0.16,
         size: 1.25,
       });
     }
@@ -278,7 +278,7 @@ const JETS: Record<string, { top: number; radius: number; bowl: number }> = {
   fountain: { top: 0.98, radius: 0.34, bowl: 0.24 },
   "flower-fountain": { top: 1.08, radius: 0.36, bowl: 0.26 },
 };
-const DROPS = 18;
+const DROPS = 24;
 
 export function Fountains({ items }: { items: readonly PlacedItem[] }) {
   const mesh = useRef<InstancedMesh>(null);
@@ -292,12 +292,14 @@ export function Fountains({ items }: { items: readonly PlacedItem[] }) {
         .slice(0, 6),
     [items],
   );
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!mesh.current) return;
     jets.forEach(({ item, jet }, which) => {
       for (let drop = 0; drop < DROPS; drop += 1) {
-        const life = (clock.elapsedTime * 0.85 + drop * 0.6180339) % 1;
-        const yaw = drop * 2.399963;
+        // Six jets around the basin, four drops following each other in each.
+        const jetIndex = drop % 6;
+        const life = (seconds() * 0.8 + Math.floor(drop / 6) / 4 + jetIndex * 0.04) % 1;
+        const yaw = (jetIndex / 6) * Math.PI * 2 + 0.4;
         const out = jet.radius * life;
         write(mesh.current!, which * DROPS + drop, {
           x: item.x + Math.cos(yaw) * out * item.fit,
@@ -330,13 +332,13 @@ export function Fountains({ items }: { items: readonly PlacedItem[] }) {
 export function Sparkles({ items, born }: { items: readonly PlacedItem[]; born: ReadonlyMap<string, number> }) {
   const mesh = useRef<InstancedMesh>(null);
   const COUNT = 22;
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!mesh.current) return;
     let latest: { item: PlacedItem; age: number } | null = null;
     for (const item of items) {
       const at = born.get(item.id);
       if (at === undefined) continue;
-      const age = clock.elapsedTime - at;
+      const age = seconds() - at;
       if (age < 1.5 && (!latest || age < latest.age)) latest = { item, age };
     }
     mesh.current.visible = latest !== null;

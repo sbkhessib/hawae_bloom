@@ -9,6 +9,7 @@ import {
   BufferGeometry,
   Color,
   ConeGeometry,
+  CustomBlending,
   CylinderGeometry,
   DataTexture,
   DodecahedronGeometry,
@@ -19,6 +20,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   Quaternion,
   RepeatWrapping,
@@ -26,7 +28,9 @@ import {
   RGBAFormat,
   ShaderMaterial,
   SphereGeometry,
+  SrcColorFactor,
   Vector3,
+  ZeroFactor,
   type Group,
 } from "three";
 import { createRng } from "@/shared/random";
@@ -45,6 +49,7 @@ import {
   type Land,
 } from "./garden-land";
 import type { QualityProfile } from "./garden-quality";
+import { CAST, shadeAt, tint, type Shade } from "./garden-shadows";
 
 /**
  * Everything around her objects: ground, water, grass, trees, hills, sky.
@@ -201,20 +206,21 @@ function waterMaterial() {
     fragmentShader: `uniform float time; uniform sampler2D grain; uniform vec3 shallow, deep, skyColor, sunColor, sunDirection;
       varying float vDepth; varying vec3 vWorld; ${FOG_FRAGMENT}
       void main() {
-        float far = smoothstep(18.0, 60.0, vFog);
-        vec2 p = vWorld.xz * mix(vec2(0.16), vec2(0.07, 0.22), far);
-        vec3 a = texture2D(grain, p + vec2(time * 0.012, time * 0.008)).rgb;
-        vec3 b = texture2D(grain, p * 1.7 - vec2(time * 0.010, -time * 0.014)).rgb;
-        vec2 slope = (vec2(a.r, a.g) + vec2(b.g, b.r) - 1.0) * mix(0.55, 0.16, far);
+        float far = smoothstep(16.0, 55.0, vFog);
+        vec2 p = vWorld.xz * mix(vec2(0.34), vec2(0.07, 0.22), far);
+        vec3 a = texture2D(grain, p + vec2(time * 0.016, time * 0.011)).rgb;
+        vec3 b = texture2D(grain, p * 1.63 - vec2(time * 0.013, -time * 0.018)).rgb;
+        vec2 slope = (vec2(a.r, a.g) + vec2(b.g, b.r) - 1.0) * mix(0.5, 0.16, far);
         vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
         vec3 eye = normalize(cameraPosition - vWorld);
-        float mirror = 0.12 + 0.75 * pow(1.0 - max(dot(eye, normal), 0.0), 3.0);
+        float mirror = 0.08 + 0.75 * pow(1.0 - max(dot(eye, normal), 0.0), 3.0);
         vec3 color = mix(shallow, deep, smoothstep(0.05, 0.75, vDepth));
         color = mix(color, skyColor, clamp(mirror, 0.0, 0.8));
-        // Light dancing on the bottom, then on the surface.
-        color += sunColor * smoothstep(0.62, 0.78, (a.r + b.g) * 0.5 + 0.09) * 0.16 * (1.0 - far);
-        float glint = pow(max(dot(reflect(-normalize(sunDirection), normal), eye), 0.0), 90.0);
-        color += sunColor * glint * 0.8;
+        // Threads of light on the bottom: thin where the two ripples meet.
+        float thread = 1.0 - smoothstep(0.0, 0.075, abs(a.r - b.g));
+        color += sunColor * thread * 0.13 * (1.0 - far) * smoothstep(0.02, 0.2, vDepth);
+        float glint = pow(max(dot(reflect(-normalize(sunDirection), normal), eye), 0.0), mix(260.0, 90.0, far));
+        color += sunColor * glint * mix(0.45, 0.8, far);
         // A thin moving foam along the shore.
         float shore = vDepth + (a.b - 0.5) * 0.06 + sin(time * 0.8 + vWorld.x * 1.5) * 0.012;
         float foam = smoothstep(0.075, 0.035, shore) * smoothstep(-0.04, 0.0, shore);
@@ -407,7 +413,7 @@ export function Sky({ ambience, clouds }: { ambience: Ambience; clouds: boolean 
             float toward = dot(d, direction);
             color += disc * (pow(max(toward, 0.0), 7.0) * 0.12 + pow(max(toward, 0.0), 60.0) * 0.28) * (1.0 - moon * 0.55);
             // The moon is a crisp disc, the sun a soft one.
-            color = mix(color, disc, mix(smoothstep(0.9975, 0.9988, toward), smoothstep(0.9982, 0.9986, toward), moon));
+            color = mix(color, disc, mix(smoothstep(0.9975, 0.9988, toward), smoothstep(0.9989, 0.9992, toward), moon));
             if (cloudiness > 0.0 && d.y > 0.02) {
               vec2 p = d.xz / (d.y + 0.22);
               float a = texture2D(grain, p * 0.16 + vec2(time * 0.0016, 0.0)).r;
@@ -673,26 +679,137 @@ export function sceneryPlan(land: Land, seed: number, share: number): Placed[] {
   return placed;
 }
 
-function fill(mesh: InstancedMesh, items: readonly Placed[]) {
-  const [matrix, quaternion, up] = [new Matrix4(), new Quaternion(), new Vector3(0, 1, 0)];
-  const color = new Color();
-  items.forEach(({ x, y, z, scale, turn, tint }, index) => {
-    mesh.setMatrixAt(
-      index,
-      matrix.compose(new Vector3(x, y, z), quaternion.setFromAxisAngle(up, turn), new Vector3(scale, scale, scale)),
-    );
-    mesh.setColorAt(index, color.setRGB(tint, tint, tint * 0.97));
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.computeBoundingSphere();
+/** One kind of plant or rock, drawn in one call. Written once, not at each change of the screen. */
+function Grove({ kind, items, detail }: { kind: Kind; items: readonly Placed[]; detail: number }) {
+  const mesh = useRef<InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const target = mesh.current;
+    if (!target) return;
+    const [matrix, quaternion, up, color] = [new Matrix4(), new Quaternion(), new Vector3(0, 1, 0), new Color()];
+    items.forEach(({ x, y, z, scale, turn, tint: light }, index) => {
+      matrix.compose(new Vector3(x, y, z), quaternion.setFromAxisAngle(up, turn), new Vector3(scale, scale, scale));
+      target.setMatrixAt(index, matrix);
+      target.setColorAt(index, color.setRGB(light, light, light * 0.97));
+    });
+    target.instanceMatrix.needsUpdate = true;
+    if (target.instanceColor) target.instanceColor.needsUpdate = true;
+    target.computeBoundingSphere();
+    // Frees the positions only: the shape is shared.
+    return () => void target.dispose();
+  }, [items]);
+  return (
+    <instancedMesh
+      ref={mesh}
+      args={[sceneryGeometry(kind, detail), SCENERY_MATERIAL, items.length]}
+      raycast={() => null}
+      dispose={null}
+    />
+  );
 }
 
-export function Scenery({ land, seed, profile }: { land: Land; seed: number; profile: QualityProfile }) {
+/** Multiplies the ground; fades with the trees that step aside in front of the camera. */
+const SHADE_MATERIAL = new MeshBasicMaterial({
+  vertexColors: true,
+  blending: CustomBlending,
+  blendSrc: ZeroFactor,
+  blendDst: SrcColorFactor,
+  depthWrite: false,
+  fog: false,
+  toneMapped: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -6,
+  polygonOffsetUnits: -600,
+});
+SHADE_MATERIAL.onBeforeCompile = (shader) => {
+  shader.uniforms.clearing = CLEARING;
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying float vAway;")
+    .replace("#include <project_vertex>", "#include <project_vertex>\nvAway = -mvPosition.z;");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform float clearing;\nvarying float vAway;")
+    .replace(
+      "#include <color_fragment>",
+      "#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, smoothstep(clearing + 0.6, clearing + 2.6, vAway));",
+    );
+};
+SHADE_MATERIAL.customProgramCacheKey = () => "garden-shade";
+
+/** Width and height of the shade of each kind, for a size of 1. */
+const SHADE: Record<Kind, readonly [number, number]> = {
+  round: [1.05, 1.9],
+  cypress: [0.62, 1.5],
+  pine: [1.15, 2.4],
+  bush: [0.92, 0.25],
+  rock: [0.82, 0.12],
+  reed: [0.3, 0.1],
+};
+
+/** Soft shade of the scenery, laid on the slopes: nothing seems to float. */
+export function sceneryShade(land: Land, plan: readonly Placed[], ambience: Ambience): BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const [sx, sy, sz] = ambience.sun.position;
+  const slope = Math.min(0.75, Math.hypot(sx, sz) / sy) / Math.max(Math.hypot(sx, sz), 0.01);
+  const steps = 12;
+  const full = tint(ambience.shadow.color, Math.min(0.85, ambience.shadow.opacity * 1.75));
+  const half = tint(ambience.shadow.color, ambience.shadow.opacity * 1.15);
+  for (const { kind, x, z, scale } of plan) {
+    if (Math.hypot(x, z) > 24) continue;
+    const [width, height] = SHADE[kind];
+    const push = (cx: number, cz: number, color: Color | null) => {
+      positions.push(cx, Math.max(land.height(cx, cz), WATER_LEVEL) + 0.06, cz);
+      if (color) colors.push(color.r, color.g, color.b);
+      else colors.push(1, 1, 1);
+    };
+    const disc = (cx: number, cz: number, radius: number) => {
+      for (let step = 0; step < steps; step += 1) {
+        const at = (index: number, r: number): [number, number] => {
+          const angle = (index / steps) * Math.PI * 2;
+          return [cx + Math.cos(angle) * r, cz + Math.sin(angle) * r];
+        };
+        const [a, b, c, d] = [
+          at(step, radius * 0.62),
+          at(step + 1, radius * 0.62),
+          at(step, radius),
+          at(step + 1, radius),
+        ];
+        push(cx, cz, full);
+        push(...b, half);
+        push(...a, half);
+        push(...a, half);
+        push(...b, half);
+        push(...d, null);
+        push(...a, half);
+        push(...d, null);
+        push(...c, null);
+      }
+    };
+    const away = height * scale * slope;
+    disc(x - sx * away, z - sz * away, width * scale);
+    // The foot of a tall tree is far from the shade of its crown.
+    if (height > 1) disc(x, z, 0.34 * scale);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  return geometry;
+}
+
+export function Scenery({
+  land,
+  seed,
+  profile,
+  ambience,
+}: {
+  land: Land;
+  seed: number;
+  profile: QualityProfile;
+  ambience: Ambience;
+}) {
   // Objects put in the garden do not move the trees around it.
   const [frozen] = useMemo(() => [land], [seed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => sceneryPlan(frozen, seed, profile.scenery), [frozen, seed, profile.scenery]);
   const groups = useMemo(() => {
-    const plan = sceneryPlan(frozen, seed, profile.scenery);
     // Full foliage only for what stands close to the garden.
     const edge = profile.near ? 7 + profile.near * 0.65 : 0;
     return (["round", "cypress", "pine", "bush", "rock", "reed"] as const).flatMap((kind) =>
@@ -702,9 +819,11 @@ export function Scenery({ land, seed, profile }: { land: Land; seed: number; pro
         items: plan.filter((item) => item.kind === kind && Math.hypot(item.x, item.z) < edge === close),
       })),
     );
-  }, [frozen, seed, profile.scenery, profile.near]);
+  }, [plan, profile.near]);
   const village = useMemo(() => villageGeometry(frozen), [frozen]);
+  const shade = useMemo(() => sceneryShade(frozen, plan, ambience), [frozen, plan, ambience]);
   useEffect(() => () => village.dispose(), [village]);
+  useEffect(() => () => shade.dispose(), [shade]);
   useFrame(({ camera }) => {
     // Clears the view up to the edge of the garden, on the side of the camera.
     const away = Math.hypot(camera.position.x, camera.position.y, camera.position.z);
@@ -712,17 +831,10 @@ export function Scenery({ land, seed, profile }: { land: Land; seed: number; pro
   });
   return (
     <>
+      <mesh geometry={shade} material={SHADE_MATERIAL} renderOrder={-2} raycast={() => null} />
       {groups.map(({ kind, items, detail }) =>
         items.length ? (
-          <instancedMesh
-            key={`${kind}:${items.length}:${detail}`}
-            args={[sceneryGeometry(kind, detail), SCENERY_MATERIAL, items.length]}
-            ref={(mesh) => {
-              if (mesh) fill(mesh, items);
-            }}
-            raycast={() => null}
-            dispose={null}
-          />
+          <Grove key={`${kind}:${items.length}:${detail}`} kind={kind} items={items} detail={detail} />
         ) : null,
       )}
       <mesh geometry={village} material={SCENERY_MATERIAL} raycast={() => null} />
@@ -833,8 +945,23 @@ function getTuft() {
   return geometry;
 }
 
-export function Grass({ land, grass, count }: { land: Land; grass: string; count: number }) {
+/** `shades`: the shadows of her objects, so that the grass is dark where the ground is dark. */
+export function Grass({
+  land,
+  grass,
+  count,
+  shades,
+  shadow,
+}: {
+  land: Land;
+  grass: string;
+  count: number;
+  shades: readonly Shade[];
+  shadow: Ambience["shadow"];
+}) {
   const mesh = useRef<InstancedMesh>(null);
+  /** Colour of each tuft in full light. */
+  const lit = useRef<{ x: number; z: number; color: Color }[]>([]);
   useLayoutEffect(() => {
     const target = mesh.current;
     if (!target) return;
@@ -846,6 +973,7 @@ export function Grass({ land, grass, count }: { land: Land; grass: string; count
       new Color(darken("#7FA36C", 0.05)),
     ];
     let used = 0;
+    lit.current = [];
     for (let tries = 0; tries < count * 2 && used < count; tries += 1) {
       // Denser in the garden, thinner on the first slopes.
       const reach = tries % 5 === 0 ? 11.5 : 6.6;
@@ -864,13 +992,12 @@ export function Grass({ land, grass, count }: { land: Land; grass: string; count
         new Vector3(scale * 1.25, scale, scale * 1.25),
       );
       target.setMatrixAt(used, matrix);
-      target.setColorAt(
-        used,
-        color
-          .copy(fresh)
-          .lerp(dry, smooth(0.5, 0.85, warm) * 0.5)
-          .lerp(moss, damp * 0.8),
-      );
+      color
+        .copy(fresh)
+        .lerp(dry, smooth(0.5, 0.85, warm) * 0.5)
+        .lerp(moss, damp * 0.8);
+      target.setColorAt(used, color);
+      lit.current.push({ x, z, color: color.clone() });
       used += 1;
     }
     target.count = used;
@@ -878,6 +1005,22 @@ export function Grass({ land, grass, count }: { land: Land; grass: string; count
     if (target.instanceColor) target.instanceColor.needsUpdate = true;
     target.computeBoundingSphere();
   }, [land, grass, count]);
+  useLayoutEffect(() => {
+    const target = mesh.current;
+    if (!target) return;
+    const [color, dark] = [new Color(), tint(shadow.color, shadow.opacity * CAST)];
+    lit.current.forEach((tuft, index) => {
+      color.copy(tuft.color);
+      const shade = shadeAt(shades, tuft.x, tuft.z);
+      if (shade > 0) color.lerp(new Color().copy(tuft.color).multiply(dark), shade);
+      target.setColorAt(index, color);
+    });
+    if (target.instanceColor) target.instanceColor.needsUpdate = true;
+  }, [land, grass, count, shades, shadow]);
+  useEffect(() => {
+    const target = mesh.current;
+    return () => void target?.dispose();
+  }, [count]);
   return (
     <instancedMesh
       key={count}

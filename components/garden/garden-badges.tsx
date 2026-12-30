@@ -11,10 +11,10 @@ const GOLD = new MeshStandardMaterial({
 });
 const STAR = new OctahedronGeometry(0.11, 0);
 const GIFT = new BoxGeometry(0.17, 0.17, 0.17);
-const HALO = new TorusGeometry(0.4, 0.018, 6, 28);
+const HALO = new TorusGeometry(1, 0.035, 6, 36);
 
 /** Small golden mark on an object that has something for her. Still, and never clickable by itself. */
-export function GardenBadge({ kind }: { kind: Advantage["badge"] }) {
+export function GardenBadge({ kind, top, radius }: { kind: Advantage["badge"]; top: number; radius: number }) {
   if (kind === "halo")
     return (
       <mesh
@@ -22,6 +22,7 @@ export function GardenBadge({ kind }: { kind: Advantage["badge"] }) {
         material={GOLD}
         position={[0, 0.06, 0]}
         rotation={[Math.PI / 2, 0, 0]}
+        scale={radius}
         raycast={() => null}
       />
     );
@@ -29,7 +30,7 @@ export function GardenBadge({ kind }: { kind: Advantage["badge"] }) {
     <mesh
       geometry={kind === "gift" ? GIFT : STAR}
       material={GOLD}
-      position={[0, 1.18, 0]}
+      position={[0, top + 0.24, 0]}
       rotation={kind === "gift" ? [0, Math.PI / 5, 0] : [0, 0, 0]}
       scale={kind === "gift" ? 1 : [0.75, 1.25, 0.75]}
       raycast={() => null}

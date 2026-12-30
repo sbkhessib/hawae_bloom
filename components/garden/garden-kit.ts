@@ -72,6 +72,12 @@ export const GARDEN_MATERIAL = new MeshStandardMaterial({ vertexColors: true, ro
 GARDEN_MATERIAL.onBeforeCompile = clearView;
 GARDEN_MATERIAL.customProgramCacheKey = () => "garden-still";
 
+/**
+ * Seconds since the app started. The clock of the 3D library goes back to zero
+ * each time the garden is hidden or its quality changes: nothing may rely on it.
+ */
+export const seconds = () => performance.now() / 1000;
+
 /** Shared by everything that moves: wind, water, wings (see garden-life.tsx). */
 export const WIND = { time: { value: 0 }, strength: { value: 0 }, bloom: { value: 0 } };
 

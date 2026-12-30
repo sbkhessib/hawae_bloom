@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import {
+  CylinderGeometry,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
@@ -15,8 +16,8 @@ import {
 import { GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import { growthStage, type GardenItem } from "@/shared/garden/engine";
 import type { GardenObject, ObjectShape } from "@/shared/types";
-import { gardenGeometry, type GardenGeometry } from "./garden-geometry";
-import { ANIMAL_MATERIAL, GARDEN_MATERIAL, HOVER_MATERIAL, PLANT_MATERIAL, WING_MATERIAL } from "./garden-kit";
+import { gardenGeometry, type GardenGeometry, type Glow } from "./garden-geometry";
+import { ANIMAL_MATERIAL, GARDEN_MATERIAL, HOVER_MATERIAL, PLANT_MATERIAL, seconds, WING_MATERIAL } from "./garden-kit";
 import { toWorld, type Land } from "./garden-land";
 import type { PickBox } from "./garden-pick";
 
@@ -71,6 +72,22 @@ const boxOf = ({ geometry }: GardenGeometry) => {
   return geometry.boundingBox!;
 };
 
+/** Where the light of a lantern or of a glowing plant really is, with the object turned as she placed it. */
+export function lightOf(item: PlacedItem): [number, number, number] | null {
+  const { glow } = gardenGeometry(item.shape, 1, 6);
+  if (!glow) return null;
+  const [gx, gy, gz] = glow.at;
+  const [c, s] = [Math.cos(item.turn), Math.sin(item.turn)];
+  return [
+    item.x + (gx * c + gz * s) * item.fit,
+    item.y + Math.max(gy, 0.3) * item.fit,
+    item.z + (gz * c - gx * s) * item.fit,
+  ];
+}
+
+/** Height of the top of an object, to put a mark above it and never inside. */
+export const topOf = (item: PlacedItem) => boxOf(gardenGeometry(item.shape, item.growth, 6)).max.y * item.fit;
+
 /** Boxes for the finger: at least half a cell wide, so that a small flower is easy to touch. */
 export function pickBoxes(items: readonly PlacedItem[]): PickBox[] {
   return items.map((item) => {
@@ -106,6 +123,18 @@ function glowMaterial(color: string) {
   return material;
 }
 
+/** Its shape, placed once inside the model: the instance matrix is that of the object. */
+const glowGeometries = new Map<string, BufferGeometry>();
+function glowGeometry({ at, radius, height }: Glow) {
+  const key = [...at, radius, height].join();
+  let geometry = glowGeometries.get(key);
+  if (!geometry) {
+    geometry = new CylinderGeometry(radius, radius, height, 10).translate(...at);
+    glowGeometries.set(key, geometry);
+  }
+  return geometry;
+}
+
 /** An object that has just arrived grows out of the ground, with a small bounce. */
 export const arrival = (age: number) => {
   if (age >= 0.9) return 1;
@@ -134,6 +163,7 @@ function ItemGroup({ items, near, glow, shadow, born }: GroupProps) {
     fine: useRef<InstancedMesh>(null),
     plain: useRef<InstancedMesh>(null),
     shadow: useRef<InstancedMesh>(null),
+    fineShadow: useRef<InstancedMesh>(null),
     glow: useRef<InstancedMesh>(null),
   };
   const next = useRef(0);
@@ -142,8 +172,8 @@ function ItemGroup({ items, near, glow, shadow, born }: GroupProps) {
     next.current = 0;
   }, [items, near, shadow, born]);
 
-  useFrame(({ camera, clock }) => {
-    const now = clock.elapsedTime;
+  useFrame(({ camera }) => {
+    const now = seconds();
     const arriving = items.some(({ id }) => born.has(id) && now - born.get(id)! < 1);
     if (now < next.current && !arriving) return;
     next.current = now + 0.35;
@@ -155,12 +185,14 @@ function ItemGroup({ items, near, glow, shadow, born }: GroupProps) {
       if (close) meshes.fine.current?.setMatrixAt(fineCount++, matrix);
       else meshes.plain.current?.setMatrixAt(plainCount++, matrix);
       meshes.glow.current?.setMatrixAt(index, matrix);
-      if (shadow && meshes.shadow.current) {
+      if (shadow) {
         // Flattened at the height of its own ground.
         matrix.compose(spot.set(item.x, 0, item.z), turn, size);
         matrix.premultiply(shadow.projection);
         matrix.elements[13]! += item.y;
-        meshes.shadow.current.setMatrixAt(index, matrix);
+        // The shadow has the outline of the model that casts it: leaves near the eye, a simple shape far away.
+        if (close) meshes.fineShadow.current?.setMatrixAt(fineCount - 1, matrix);
+        else meshes.shadow.current?.setMatrixAt(plainCount - 1, matrix);
       }
     });
     const show = (mesh: InstancedMesh | null, count: number) => {
@@ -171,9 +203,17 @@ function ItemGroup({ items, near, glow, shadow, born }: GroupProps) {
     };
     show(meshes.fine.current, fineCount);
     show(meshes.plain.current, plainCount);
-    show(meshes.shadow.current, items.length);
+    show(meshes.shadow.current, plainCount);
+    show(meshes.fineShadow.current, fineCount);
     show(meshes.glow.current, items.length);
   });
+
+  // Frees the positions of this group; the shapes are shared and stay.
+  const { fine: fineMesh, plain: plainMesh, shadow: shadowMesh, fineShadow: fineShadowMesh, glow: glowMesh } = meshes;
+  useEffect(() => {
+    const used = [fineMesh, plainMesh, shadowMesh, fineShadowMesh, glowMesh].map((ref) => ref.current);
+    return () => used.forEach((mesh) => mesh?.dispose());
+  }, [fineMesh, plainMesh, shadowMesh, fineShadowMesh, glowMesh, shadow]);
 
   const common = { raycast: () => null, dispose: null, frustumCulled: false } as const;
   const glowing = (fine ?? plain).glow;
@@ -196,19 +236,16 @@ function ItemGroup({ items, near, glow, shadow, born }: GroupProps) {
           {...common}
         />
       ) : null}
+      {shadow && fine ? (
+        <instancedMesh
+          ref={meshes.fineShadow}
+          args={[fine.geometry, shadow.material, items.length]}
+          renderOrder={-1}
+          {...common}
+        />
+      ) : null}
       {glowing && flame ? (
-        <instancedMesh ref={meshes.glow} args={[undefined, flame, items.length]} {...common}>
-          <cylinderGeometry
-            args={[glowing.radius, glowing.radius, glowing.height, 8]}
-            ref={(geometry) => {
-              // Moved once inside the model: the instance matrix is that of the object.
-              if (geometry && !geometry.userData.moved) {
-                geometry.translate(...glowing.at);
-                geometry.userData.moved = true;
-              }
-            }}
-          />
-        </instancedMesh>
+        <instancedMesh ref={meshes.glow} args={[glowGeometry(glowing), flame, items.length]} {...common} />
       ) : null}
     </>
   );

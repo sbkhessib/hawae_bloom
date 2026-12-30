@@ -3,12 +3,13 @@ import { ALL_GARDEN_OBJECTS, GARDEN_OBJECTS_BY_SLUG } from "@/shared/catalog";
 import { GRID_SIZE, ZONES, zoneAt, type GardenItem, type GardenState } from "@/shared/garden/engine";
 import { CAMERA_MODES, DEFAULT_AZIMUTH, GardenCamera } from "../garden-camera";
 import { applyTouches, readTouches } from "../garden-gestures";
-import { arrival, pickBoxes, placeItems } from "../garden-items";
+import { arrival, lightOf, pickBoxes, placeItems, topOf } from "../garden-items";
 import {
   createLand,
   gridGeometry,
   landGeometry,
   mistGeometry,
+  soften,
   toCell,
   toWorld,
   WATER_LEVEL,
@@ -16,6 +17,7 @@ import {
 } from "../garden-land";
 import { pickGround, pickItem, type Ray } from "../garden-pick";
 import { nextQuality, QUALITY } from "../garden-quality";
+import { shadeAt, shadesOf } from "../garden-shadows";
 
 /** A garden saved before this version: 52 objects, every zone open. */
 function savedGarden(count = 52, pathVariant: 0 | 1 | 2 | 3 = 1, hillSeed = 1234): GardenState {
@@ -128,6 +130,56 @@ describe("natural land", () => {
     const grid = gridGeometry(land, [{ x: 5, z: 5, allowed: true }]);
     grid.computeBoundingBox();
     expect(toCell((grid.boundingBox!.min.x + grid.boundingBox!.max.x) / 2)).toBe(5);
+  });
+});
+
+describe("light and shade", () => {
+  const garden = savedGarden();
+  const land = createLand(garden);
+  const items = placeItems(garden.items, land, NOW);
+
+  it("darkens the grass where an object casts its shadow, away from the sun", () => {
+    const tree = items.find(({ shape }) => shape.type === "tree")!;
+    const shades = shadesOf([tree], [6, 12, 4]);
+    expect(shadeAt(shades, tree.x, tree.z)).toBeCloseTo(1);
+    expect(shadeAt(shades, tree.x - 0.5, tree.z - 0.33)).toBeGreaterThan(shadeAt(shades, tree.x + 0.5, tree.z + 0.33));
+    expect(shadeAt(shades, tree.x + 4, tree.z)).toBe(0);
+  });
+
+  it("lights the ground under the lamp itself, whichever way she turned it", () => {
+    const lamp = items.find((item) => {
+      const light = lightOf(item);
+      return light && Math.hypot(light[0] - item.x, light[2] - item.z) > 0.1;
+    })!;
+    const place = (turn: number) => {
+      const [x, , z] = lightOf({ ...lamp, turn })!;
+      return [x - lamp.x, z - lamp.z] as const;
+    };
+    const [front, back] = [place(0), place(Math.PI)];
+    expect(back[0]).toBeCloseTo(-front[0]);
+    expect(back[1]).toBeCloseTo(-front[1]);
+  });
+
+  it("puts the golden mark above every object, never inside", () => {
+    for (const item of items) expect(item.y + topOf(item)).toBeGreaterThanOrEqual(pickBoxes([item])[0]!.max[1] - 0.36);
+  });
+
+  it("rounds the bends of the paths without leaving their points", () => {
+    const line = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [2, 1],
+    ] as const;
+    const soft = soften(line);
+    for (const [x, z] of line) expect(soft.some(([a, b]) => Math.hypot(a - x, b - z) < 1e-9)).toBe(true);
+    const turns = soft.slice(2).map(([x, z], index) => {
+      const [[ax, az], [bx, bz]] = [soft[index]!, soft[index + 1]!];
+      const turn = Math.atan2(z - bz, x - bx) - Math.atan2(bz - az, bx - ax);
+      return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+    });
+    // The corners of the line were square (1.57); even this tight zigzag becomes a curve.
+    expect(Math.max(...turns)).toBeLessThan(1);
   });
 });
 

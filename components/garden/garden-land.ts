@@ -117,6 +117,32 @@ const PATHS: Point[][] = [
   ],
 ];
 
+/** Rounds the corners of a line (Catmull-Rom): a path never breaks at a bend. */
+export function soften(line: readonly Point[], parts = 5): Point[] {
+  const soft: Point[] = [];
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const [a, b, c, d] = [
+      line[Math.max(0, index - 1)]!,
+      line[index]!,
+      line[index + 1]!,
+      line[Math.min(line.length - 1, index + 2)]!,
+    ];
+    for (let part = 0; part < parts; part += 1) {
+      const t = part / parts;
+      const at = (axis: 0 | 1) =>
+        0.5 *
+        (2 * b[axis] +
+          (c[axis] - a[axis]) * t +
+          (2 * a[axis] - 5 * b[axis] + 4 * c[axis] - d[axis]) * t * t +
+          (3 * b[axis] - a[axis] - 3 * c[axis] + d[axis]) * t * t * t);
+      soft.push([at(0), at(1)]);
+    }
+  }
+  return [...soft, line[line.length - 1]!];
+}
+const SOFT_STREAM = soften(STREAM);
+const SOFT_PATHS = PATHS.map((path) => soften(path));
+
 /** Things that float or stand in the water; the others get a small islet. */
 const FLOATS = (shape: ObjectShape) =>
   (shape.type === "plant" && shape.form === "lotus") ||
@@ -149,13 +175,15 @@ const outside = (x: number, z: number) =>
 /** The land before anything stands on it. */
 function rawHeight(x: number, z: number, seed: number) {
   const out = outside(x, z);
+  const toStream = distanceTo(SOFT_STREAM, x, z);
   // Gentle mounds in the garden: never steep, so that nothing leans.
   let height = (noise(x * 0.17 + 40, z * 0.17 + 40, seed) - 0.42) * 0.62 + (noise(x * 0.5, z * 0.5, seed) - 0.5) * 0.09;
   if (out > 0) {
     // The land opens on the sea to the north; hills everywhere else.
     const towardSea = smooth(0.45, 0.95, (-z * 0.96 - x * 0.28) / Math.max(Math.hypot(x, z), 0.01));
     const rise = smooth(1.5, 20, out) * (1.4 + noise(x * 0.09 + 9, z * 0.09, seed) * 5.2);
-    height += rise * (1 - towardSea);
+    // The hills open into a valley along the stream, instead of a trench.
+    height += rise * (1 - towardSea) * (0.12 + 0.88 * smooth(1, 9, toStream));
     height -= towardSea * smooth(7, 17, out) * 2.4;
     // Everywhere the edge of the relief goes down to the water.
     height -= smooth(LAND_EXTENT - 10, LAND_EXTENT - 1, Math.max(Math.abs(x), Math.abs(z))) * 9;
@@ -168,7 +196,7 @@ function rawHeight(x: number, z: number, seed: number) {
   const shore = (noise(x * 0.9, z * 0.9, seed + 3) - 0.5) * 0.9;
   const pond = Math.hypot((x - 5.35) / 2.35, (z + 0.1) / 3.1) + shore * 0.22;
   const bed = smooth(1.12, 0.55, pond) * 0.75;
-  const stream = distanceTo(STREAM, x, z) + shore * 0.35;
+  const stream = toStream + shore * 0.35;
   const width = 0.75 + Math.max(0, x - 9) * 0.09;
   const cut = smooth(width + 0.75, width * 0.45, stream);
   if (cut > 0) height += (-0.78 - height) * cut;
@@ -189,7 +217,7 @@ function cachedRaw(x: number, z: number, seed: number) {
 
 export function createLand(garden: Pick<GardenState, "terrain" | "items" | "unlockedZones">): Land {
   const seed = garden.terrain.hillSeed % 100_000;
-  const path = PATHS[garden.terrain.pathVariant] ?? PATHS[0]!;
+  const path = SOFT_PATHS[garden.terrain.pathVariant] ?? SOFT_PATHS[0]!;
   const open = new Set<ZoneId>(garden.unlockedZones);
   // The ground is level under each object, whatever the slope around it.
   const pads = new Map<string, number>();
@@ -298,7 +326,8 @@ export function landGeometry(land: Land, step: number): BufferGeometry {
 
 /** One sheet of water for the pond, the stream and the sea; `depth` gives the shore. */
 export function waterGeometry(land: Land, step: number): BufferGeometry {
-  const lines = [-170, ...meshLines(step * 1.4), 170];
+  // Well beyond what the camera sees: the horizon is a straight line in every direction.
+  const lines = [-900, -120, ...meshLines(step * 1.4), 120, 900];
   const size = lines.length;
   const depths = lines.map((z) =>
     lines.map((x) =>

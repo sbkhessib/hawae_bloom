@@ -14,6 +14,7 @@ import {
 } from "three";
 import { createRng } from "@/shared/random";
 import type { Ambience } from "./garden-ambience";
+import { seconds } from "./garden-kit";
 import { WATER_LEVEL, type Land } from "./garden-land";
 
 /** Soft round light, generated once (no image asset). */
@@ -73,10 +74,10 @@ export function Motes({
   useEffect(() => () => geometry.dispose(), [geometry]);
   const points = useRef<Points>(null);
 
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!points.current || !motes || !animate) return;
     const material = points.current.material as PointsMaterial;
-    const time = clock.getElapsedTime();
+    const time = seconds();
     const attribute = points.current.geometry.getAttribute("position") as BufferAttribute;
     for (let index = 0; index < count; index += 1) {
       const phase = phases[index]!;
@@ -126,9 +127,9 @@ export function Halos({
   }, [positions]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const material = useRef<PointsMaterial>(null);
-  useFrame(({ clock }) => {
+  useFrame(() => {
     if (!material.current || !ambience.halo || !animate) return;
-    material.current.opacity = ambience.halo.opacity * (0.8 + Math.sin(clock.getElapsedTime() * 0.9) * 0.2);
+    material.current.opacity = ambience.halo.opacity * (0.8 + Math.sin(seconds() * 0.9) * 0.2);
   });
   if (!ambience.halo || positions.length === 0) return null;
   return (
@@ -163,11 +164,14 @@ export function LightPools({
     const [points, colors]: [number[], number[]] = [[], []];
     const steps = 20;
     for (const [x, , z] of positions) {
+      // Lamps side by side share their light: the ground never turns white.
+      const around = positions.filter(([ox, , oz]) => Math.hypot(ox - x, oz - z) < 2).length;
+      const share = 1 / Math.sqrt(around);
       const at = (step: number, radius: number, light: number) => {
         const angle = (step / steps) * Math.PI * 2;
         const [px, pz] = [x + Math.cos(angle) * radius, z + Math.sin(angle) * radius];
         points.push(px, Math.max(land.height(px, pz), WATER_LEVEL) + 0.03, pz);
-        colors.push(light, light * 0.5, light * 0.16);
+        colors.push(light * share, light * share * 0.5, light * share * 0.16);
       };
       for (let step = 0; step < steps; step += 1)
         for (const [from, to, a, b] of [

@@ -64,7 +64,8 @@ const ORDER: Quality[] = ["low", "medium", "high"];
 /** Next level from the average frame time: goes down fast, goes up only with a wide margin. */
 export function nextQuality(current: Quality, frameMs: number): Quality {
   const index = ORDER.indexOf(current);
-  if (frameMs > 36 && index > 0) return ORDER[index - 1]!;
+  // The highest level is kept only if it stays really fluid.
+  if (frameMs > (current === "high" ? 24 : 36) && index > 0) return ORDER[index - 1]!;
   if (frameMs < 17.5 && index < ORDER.length - 1) return ORDER[index + 1]!;
   return current;
 }

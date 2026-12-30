@@ -276,6 +276,7 @@ describe("touch", () => {
 describe("fluidity", () => {
   it("lowers the detail on a slow phone, raises it on a fast one, and stays put in between", () => {
     expect(nextQuality("high", 45)).toBe("medium");
+    expect(nextQuality("high", 27)).toBe("medium");
     expect(nextQuality("medium", 60)).toBe("low");
     expect(nextQuality("low", 90)).toBe("low");
     expect(nextQuality("medium", 16.7)).toBe("high");

@@ -48,8 +48,29 @@ export const PALETTE = {
   wood: "#9C7651",
 };
 
+/** What stands right in front of the eye melts away instead of filling the screen (distance, in world units). */
+export const CLEAR_VIEW = { value: 1 };
+
+type Shader = Parameters<MeshStandardMaterial["onBeforeCompile"]>[0];
+function clearView(shader: Shader) {
+  shader.uniforms.clearing = CLEAR_VIEW;
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying float vAway;")
+    .replace("#include <fog_vertex>", "#include <fog_vertex>\nvAway = -mvPosition.z;");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform float clearing;\nvarying float vAway;")
+    .replace(
+      "#include <clipping_planes_fragment>",
+      `#include <clipping_planes_fragment>
+      float kept = smoothstep(clearing * 0.86, clearing, vAway);
+      if (kept < 1.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43.5453) >= kept) discard;`,
+    );
+}
+
 /** Shared by every garden object: one material, colours carried by the geometry. Petals are seen from both sides. */
 export const GARDEN_MATERIAL = new MeshStandardMaterial({ vertexColors: true, roughness: 0.68, side: DoubleSide });
+GARDEN_MATERIAL.onBeforeCompile = clearView;
+GARDEN_MATERIAL.customProgramCacheKey = () => "garden-still";
 
 /** Shared by everything that moves: wind, water, wings (see garden-life.tsx). */
 export const WIND = { time: { value: 0 }, strength: { value: 0 }, bloom: { value: 0 } };
@@ -58,6 +79,7 @@ export const WIND = { time: { value: 0 }, strength: { value: 0 }, bloom: { value
 function movingMaterial(name: string, movement: string, bloom = false) {
   const material = GARDEN_MATERIAL.clone();
   material.onBeforeCompile = (shader) => {
+    clearView(shader);
     shader.uniforms.windTime = WIND.time;
     shader.uniforms.windStrength = WIND.strength;
     shader.uniforms.windBloom = WIND.bloom;

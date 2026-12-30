@@ -49,21 +49,43 @@ Règles à ne pas défaire :
 2. **Campagnes du jardin** : créer la campagne, choisir l'objet, l'offre, les points, le nombre de missions, la marque et les dates.
 3. Ouvrir **Aperçu** pour voir la fiche avant et après l'objectif, puis **Activer**.
 4. **Allumer** les points et cadeaux, une seule fois, quand tout est prêt.
-5. Pour arrêter : **Mettre en pause**. L'avantage disparaît, les objets restent.
+5. Donner au partenaire sa **clé de caisse** (bouton sur sa ligne, dans « Partenaires et offres »). Elle n'est affichée qu'une fois.
+6. Pour arrêter : **Mettre en pause**. L'avantage disparaît, les objets restent.
 
 Une patiente peut faire une mission par jour et trois de plus par semaine : au-delà de 10 missions par semaine de campagne, l'objectif est hors d'atteinte.
 
-Un résultat entre 1 et 4 s'affiche « moins de 5 », pour que personne ne soit reconnaissable. « Utilisée » est déclaré par la patiente : seul le partenaire sait ce qu'il a remis.
+Un résultat entre 1 et 4 s'affiche « moins de 5 », pour que personne ne soit reconnaissable. « Utilisée » compte les codes validés par le partenaire ou par l'équipe.
 
 Aucune mise à jour de l'app n'est nécessaire.
 
-## 4. Migration et retour arrière
+## 4. Du code affiché au code utilisé
+
+Afficher un code ne le dépense pas. Il devient « utilisé » seulement quand :
+
+- le partenaire le valide sur la page `/caisse/` du serveur, avec sa clé ;
+- ou l'équipe le valide dans le tableau de bord, pour un partenaire sans internet.
+
+| Dans le cahier des charges | Dans la base (`redemptions.status`) | Dans l'app  |
+| -------------------------- | ----------------------------------- | ----------- |
+| AVAILABLE                  | pas encore de ligne                 | `available` |
+| CLAIMED                    | `active`                            | `claimed`   |
+| REDEEMED                   | `used`, avec date et auteur         | `used`      |
+| EXPIRED                    | `active`, date limite passée        | `expired`   |
+| CANCELLED                  | `refunded`, points rendus           | `refunded`  |
+
+Un code ne se valide qu'une fois, même depuis deux caisses au même moment. La page de caisse montre l'offre, ses conditions et sa date limite, jamais la patiente. L'historique est dans `redemption_events`. Aucune de ces étapes ne touche à l'objet, à sa place ou à l'inventaire.
+
+Un **code partagé** est le même pour toutes : il ne peut pas être validé un par un. Pour un suivi réel, choisir un code différent par patiente.
+
+## 5. Migration et retour arrière
 
 `server/migrations/0011_garden_campaigns.sql` ajoute deux tables et des colonnes. Jardins, inventaires et points existants sont gardés.
 
 Retour arrière : `server/migrations/rollback/0011_garden_campaigns.down.sql`, à lancer à la main après une sauvegarde. Il supprime les campagnes et les récupérations qui en viennent ; les objets et le registre de points restent. Testé dans `server/test/rollback.test.ts`.
 
-## 5. Vérifications du 30 décembre 2026
+`0012_partner_validation.sql` ajoute la clé de caisse, la date de validation et l'historique. Retour arrière : `server/migrations/rollback/0012_partner_validation.down.sql`, à lancer avant celui de `0011`.
+
+## 6. Vérifications du 30 décembre 2026
 
 - Tests de l'app et du serveur, ce dernier aussi sur PostgreSQL 17 : tous passent.
 - Parcours complet dans un navigateur, avec un partenaire inventé, en français clair et en tunisien sombre à grande taille de texte.
@@ -71,7 +93,7 @@ Retour arrière : `server/migrations/rollback/0011_garden_campaigns.down.sql`, �
 - Hors connexion : fiche et code lisibles, récupération bloquée avec une explication.
 - 3D, 30 objets : 68 appels de dessin sans marque, 98 avec 30 marques. 60 images par seconde dans les deux cas, sur ordinateur.
 
-## 6. Reste à vérifier
+## 7. Reste à vérifier
 
 - Sur un vrai téléphone : fluidité de la 3D avec les marques, lecture du QR code par la caisse d'un partenaire.
 - Avant l'ouverture : règlement, réponses aux stores (voir `docs/publication-stores.md`), service d'e-mails en marche.

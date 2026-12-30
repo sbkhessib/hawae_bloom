@@ -123,7 +123,8 @@ export class GardenCamera {
     if (![pose.azimuth, pose.polar, pose.distance, pose.x, pose.z].every((entry) => Number.isFinite(entry))) return;
     // The construction mode is a tool: a visit starts in the garden.
     this.mode = value.mode === "build" ? "explore" : value.mode;
-    this.goal = { ...(pose as CameraPose) };
+    const { polar, distance } = CAMERA_MODES.explore.pose;
+    this.goal = { ...(pose as CameraPose), ...(value.mode === "build" ? { polar, distance } : {}) };
     this.clampGoal();
     this.current = { ...this.goal };
   }

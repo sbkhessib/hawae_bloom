@@ -83,7 +83,13 @@ function pluck(target, at, frequency, level, seconds = 3.2) {
 function pad(target, at, frequency, level, seconds) {
   add(target, at, seconds, (t, p) => {
     const slow = Math.pow(Math.sin(Math.PI * p), 1.2);
-    return (Math.sin(TAU * frequency * t) + 0.7 * Math.sin(TAU * frequency * 1.003 * t + 1) + 0.18 * Math.sin(TAU * frequency * 2 * t)) * slow * level;
+    return (
+      (Math.sin(TAU * frequency * t) +
+        0.7 * Math.sin(TAU * frequency * 1.003 * t + 1) +
+        0.18 * Math.sin(TAU * frequency * 2 * t)) *
+      slow *
+      level
+    );
   });
 }
 
@@ -102,7 +108,26 @@ function save(name, samples, bitrate) {
   samples.forEach((value, index) => data.writeInt16LE(Math.round((value / peak) * 0.7 * 32767), index * 2));
   const raw = path.join(os.tmpdir(), `bloom-${name}.raw`);
   fs.writeFileSync(raw, data);
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "s16le", "-ar", String(RATE), "-ac", "1", "-i", raw, "-c:a", "aac", "-b:a", bitrate, "-map_metadata", "-1", path.join(OUT, `${name}.m4a`)]);
+  execFileSync("ffmpeg", [
+    "-y",
+    "-loglevel",
+    "error",
+    "-f",
+    "s16le",
+    "-ar",
+    String(RATE),
+    "-ac",
+    "1",
+    "-i",
+    raw,
+    "-c:a",
+    "aac",
+    "-b:a",
+    bitrate,
+    "-map_metadata",
+    "-1",
+    path.join(OUT, `${name}.m4a`),
+  ]);
   fs.unlinkSync(raw);
 }
 
@@ -112,13 +137,17 @@ fs.mkdirSync(OUT, { recursive: true });
 const day = track(36);
 wind(day, 5, 0.055, 0.6);
 wind(day, 0.5, 0.32, 0.2);
-for (let at = 0.8; at < 35; at += between(0.9, 2.8)) bird(day, at, [2300, 3100, 4200][Math.floor(random() * 3)], between(0.03, 0.085));
+for (let at = 0.8; at < 35; at += between(0.9, 2.8))
+  bird(day, at, [2300, 3100, 4200][Math.floor(random() * 3)], between(0.03, 0.085));
 save("day", day, "56k");
 
 // Night: crickets and a slower wind.
 const night = track(30);
 wind(night, 5, 0.035, 0.6);
-for (const [pitch, rhythm, level] of [[4300, 1.02, 0.03], [3750, 1.37, 0.022]])
+for (const [pitch, rhythm, level] of [
+  [4300, 1.02, 0.03],
+  [3750, 1.37, 0.022],
+])
   for (let at = random(); at < 29; at += rhythm)
     for (let pulse = 0; pulse < 3; pulse += 1)
       add(night, at + pulse * 0.055, 0.04, (t, p) => Math.sin(TAU * pitch * t) * Math.sin(Math.PI * p) * level);
@@ -126,7 +155,12 @@ save("night", night, "48k");
 
 // Music: a slow five-note melody over long chords, composed for the garden.
 const music = track(64);
-const chords = [[146.83, 220, 293.66], [130.81, 196, 293.66], [116.54, 174.61, 261.63], [130.81, 196, 261.63]];
+const chords = [
+  [146.83, 220, 293.66],
+  [130.81, 196, 293.66],
+  [116.54, 174.61, 261.63],
+  [130.81, 196, 261.63],
+];
 const scale = [293.66, 349.23, 392, 440, 523.25, 587.33, 698.46];
 for (let bar = 0; bar < 8; bar += 1) {
   const chord = chords[bar % 4];

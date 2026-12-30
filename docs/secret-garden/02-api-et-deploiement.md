@@ -103,7 +103,7 @@ Toutes les routes `/v1` sauf l'authentification exigent `Authorization: Bearer <
 | GET     | `/v1/gifts`                                     | Solde, historique, avantages des objets et codes ; vide tant que tout est éteint      |
 | POST    | `/v1/garden/advantages/:id/claim`               | Récupère l'avantage d'un objet, une seule fois par campagne (rejouable sans risque)   |
 | POST    | `/v1/garden/advantages/:id/view`                | Compte une lecture de l'offre, sans identité                                          |
-| POST    | `/v1/gifts/:id/used`                            | La patiente note qu'elle a utilisé son code                                           |
+| POST    | `/v1/partner/check`, `/v1/partner/redeem`       | Caisse du partenaire (`Authorization: Till <clé>`) : vérifier puis valider un code    |
 | GET     | `/v1/academy`, `/v1/academy/:slug`              | Fiches **publiées** uniquement, filtrées selon les étapes de vie                      |
 | POST    | `/v1/events`                                    | Mesures d'usage agrégées : liste fermée d'événements, aucune donnée de santé          |
 

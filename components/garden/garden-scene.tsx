@@ -10,6 +10,7 @@ import type { Ambience } from "./garden-ambience";
 import { GardenBadge } from "./garden-badges";
 import { type GardenCamera } from "./garden-camera";
 import { Halos, LightPools, Motes } from "./garden-effects";
+import { CLEAR_VIEW } from "./garden-kit";
 import { gardenGeometry } from "./garden-geometry";
 import { Items, pickBoxes, placeItems } from "./garden-items";
 import { createLand, gridGeometry, toCell } from "./garden-land";
@@ -120,6 +121,7 @@ export function GardenSceneContent(props: SceneProps) {
   }, [rig, boxes]);
   useFrame((_, delta) => {
     rig.step(view, delta, land.height, props.reduceMotion, size);
+    CLEAR_VIEW.value = rig.mode === "walk" ? 1.6 : Math.min(rig.current.distance * 0.68, 2.9);
   });
 
   // The gestures layer asks what is under the finger.

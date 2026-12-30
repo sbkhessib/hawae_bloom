@@ -694,7 +694,7 @@ export function Scenery({ land, seed, profile }: { land: Land; seed: number; pro
   const groups = useMemo(() => {
     const plan = sceneryPlan(frozen, seed, profile.scenery);
     // Full foliage only for what stands close to the garden.
-    const edge = profile.near ? 10 + profile.near / 5 : 0;
+    const edge = profile.near ? 7 + profile.near * 0.65 : 0;
     return (["round", "cypress", "pine", "bush", "rock", "reed"] as const).flatMap((kind) =>
       [true, false].map((close) => ({
         kind,

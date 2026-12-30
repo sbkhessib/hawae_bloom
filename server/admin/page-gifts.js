@@ -309,7 +309,7 @@ export async function gifts(root, reload) {
           max: 100000,
           showIf: (values) => values.mode === "shared",
         },
-        { name: "showQr", label: "Afficher aussi un QR code, si le partenaire le scanne", type: "checkbox" },
+        { name: "showQr", label: "Afficher aussi un QR code, que le partenaire scanne à sa caisse", type: "checkbox" },
         { name: "startsOn", label: "Visible à partir du", type: "date", required: true },
         { name: "endsOn", label: "Jusqu'au", type: "date", required: true },
         {
@@ -329,7 +329,15 @@ export async function gifts(root, reload) {
             tnConditions: offer.texts.aeb?.conditions,
             mode: offer.sharedCode ? "shared" : "unique",
           }
-        : { kind: "gift", mode: "unique", startsOn: inDays(0), endsOn: inDays(30), validUntil: inDays(60), cost: 100 },
+        : {
+            kind: "gift",
+            mode: "unique",
+            showQr: true,
+            startsOn: inDays(0),
+            endsOn: inDays(30),
+            validUntil: inDays(60),
+            cost: 100,
+          },
       submit: async (values) => {
         if (Boolean(values.tnTitle) !== Boolean(values.tnDescription))
           throw new Error("En tunisien, écrivez le titre et la description, ou aucun des deux.");

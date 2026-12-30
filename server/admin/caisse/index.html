@@ -20,12 +20,19 @@
           <button type="submit">Ouvrir la caisse</button>
         </form>
         <div id="till" hidden>
+          <button id="scan" type="button">Scanner le QR code</button>
+          <div id="camera" hidden>
+            <video id="video" muted playsinline aria-label="Image de l'appareil photo"></video>
+            <p class="muted">Placez le QR code de la cliente devant l'appareil photo.</p>
+            <button id="stop" type="button" class="ghost">Arrêter l'appareil photo</button>
+          </div>
+          <p class="muted">Ou tapez le code écrit au-dessus du QR code.</p>
           <form id="code-form">
             <label>
               Code de la cliente
               <input name="code" autocomplete="off" autocapitalize="characters" maxlength="40" required />
             </label>
-            <button type="submit">Vérifier le code</button>
+            <button type="submit" class="ghost">Vérifier le code</button>
           </form>
           <div id="result" role="status" aria-live="polite"></div>
           <button id="leave" type="button" class="ghost">Changer de clé</button>

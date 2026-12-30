@@ -671,7 +671,8 @@ describe("the partner's till", () => {
     const page = await t.app.inject({ url: "/caisse/" });
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain("Caisse partenaire");
-    expect((await t.app.inject({ url: "/caisse/caisse.js" })).statusCode).toBe(200);
+    for (const file of ["caisse.js", "jsqr.js"])
+      expect((await t.app.inject({ url: `/caisse/${file}` })).statusCode).toBe(200);
   });
 });
 

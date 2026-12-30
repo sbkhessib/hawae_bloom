@@ -5,3 +5,5 @@ dist
 site
 .claude
 package-lock.json
+# Third-party copy, kept as published
+server/admin/caisse/jsqr.js

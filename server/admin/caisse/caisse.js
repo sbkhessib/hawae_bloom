@@ -82,6 +82,93 @@ async function run(action) {
   }
 }
 
+/** Read on the device itself: no picture is kept nor sent. */
+let stream = null;
+let reader = null;
+let session = 0;
+
+const loadReader = () =>
+  (reader ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/caisse/jsqr.js";
+    script.onload = () => resolve(window.jsQR);
+    script.onerror = () => {
+      reader = null;
+      reject(new Error("Le lecteur ne s'est pas chargé. Réessayez, ou tapez le code."));
+    };
+    document.head.append(script);
+  }));
+
+function stopCamera() {
+  session += 1;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  $("video").srcObject = null;
+  $("camera").hidden = true;
+  $("scan").hidden = false;
+}
+
+async function startCamera() {
+  stopCamera();
+  const current = session;
+  $("result").replaceChildren();
+  $("result").className = "";
+  if (!navigator.mediaDevices?.getUserMedia)
+    throw new Error("Cet appareil ne permet pas de scanner ici. Tapez le code.");
+  $("scan").hidden = true;
+  let opened = null;
+  let decode;
+  try {
+    decode = await loadReader();
+    opened = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+  } catch (error) {
+    $("scan").hidden = false;
+    if (error.name === "NotAllowedError")
+      throw new Error("L'appareil photo est refusé. Autorisez-le dans le navigateur, ou tapez le code.");
+    if (error.name === "NotFoundError") throw new Error("Aucun appareil photo trouvé. Tapez le code.");
+    throw error.name === "Error" ? error : new Error("L'appareil photo ne répond pas. Tapez le code.");
+  }
+  // Stopped while the browser was asking for the permission.
+  if (current !== session) return opened.getTracks().forEach((track) => track.stop());
+  stream = opened;
+  const video = $("video");
+  $("camera").hidden = false;
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  let small = false;
+  const look = () => {
+    if (current !== session) return;
+    if (video.videoWidth) {
+      // Two sizes in turn: a small one is quick and hides the grain of a poor camera, a larger one reads from further away.
+      small = !small;
+      const scale = Math.min(1, (small ? 400 : 720) / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const code = decode(image.data, image.width, image.height)?.data.trim() ?? "";
+      if (/^[A-Za-z0-9-]{3,40}$/.test(code)) {
+        stopCamera();
+        $("code-form").elements.code.value = code;
+        // Scanning only checks: giving the advantage is still confirmed by hand.
+        void run(async () => render(code, await ask("/check", { code })));
+        return;
+      }
+    }
+    setTimeout(look, 150);
+  };
+  look();
+}
+
+$("scan").addEventListener("click", () => void run(startCamera));
+$("stop").addEventListener("click", stopCamera);
+document.addEventListener("visibilitychange", () => document.hidden && stopCamera());
+
 $("key-form").addEventListener("submit", (event) => {
   event.preventDefault();
   localStorage.setItem(STORE, event.target.elements.key.value.trim());
@@ -93,6 +180,7 @@ $("code-form").addEventListener("submit", (event) => {
   void run(async () => render(code, await ask("/check", { code })));
 });
 $("leave").addEventListener("click", () => {
+  stopCamera();
   localStorage.removeItem(STORE);
   $("result").replaceChildren();
   show(null);

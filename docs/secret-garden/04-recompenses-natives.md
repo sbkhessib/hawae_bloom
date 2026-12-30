@@ -62,7 +62,7 @@ Aucune mise à jour de l'app n'est nécessaire.
 
 Afficher un code ne le dépense pas. Il devient « utilisé » seulement quand :
 
-- le partenaire le valide sur la page `/caisse/` du serveur, avec sa clé ;
+- le partenaire le scanne ou le tape sur la page `/caisse/` du serveur, avec sa clé, puis le valide ;
 - ou l'équipe le valide dans le tableau de bord, pour un partenaire sans internet.
 
 | Dans le cahier des charges | Dans la base (`redemptions.status`) | Dans l'app  |
@@ -72,6 +72,8 @@ Afficher un code ne le dépense pas. Il devient « utilisé » seulement quand :
 | REDEEMED                   | `used`, avec date et auteur         | `used`      |
 | EXPIRED                    | `active`, date limite passée        | `expired`   |
 | CANCELLED                  | `refunded`, points rendus           | `refunded`  |
+
+Le scan utilise l'appareil photo du navigateur : aucune image n'est gardée ni envoyée, et la page doit être en HTTPS. Le lecteur est une copie de jsQR 1.4.0 (Apache-2.0).
 
 Un code ne se valide qu'une fois, même depuis deux caisses au même moment. La page de caisse montre l'offre, ses conditions et sa date limite, jamais la patiente. L'historique est dans `redemption_events`. Aucune de ces étapes ne touche à l'objet, à sa place ou à l'inventaire.
 

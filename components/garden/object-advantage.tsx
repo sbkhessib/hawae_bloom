@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AdvantageCode } from "@/components/advantage-code";
 import { EmailCheck } from "@/components/email-check";
@@ -48,6 +48,14 @@ export function ObjectAdvantage({
       setBusy(false);
     }
   }
+
+  // At the till, the card says "used" by itself as soon as the partner confirms.
+  const waiting = state === "claimed" && open && !offline;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void onChanged().catch(() => undefined), 8000);
+    return () => clearInterval(timer);
+  }, [waiting, onChanged]);
 
   function toggle() {
     if (!open && !offline)
@@ -158,15 +166,7 @@ export function ObjectAdvantage({
               {state === "claimed" && advantage.code ? (
                 <>
                   <AdvantageCode code={advantage.code} qr={advantage.qr} validUntil={offer.validUntil} />
-                  {offline ? null : (
-                    <PrimaryButton
-                      label={t("markUsed")}
-                      disabled={busy}
-                      onPress={() =>
-                        void run(() => api(`/v1/gifts/${advantage.redemptionId}/used`, { method: "POST" }), "")
-                      }
-                    />
-                  )}
+                  <Text style={styles.small}>{t("tillNote")}</Text>
                 </>
               ) : null}
               {state === "used" || state === "expired" || state === "unavailable" || state === "refunded" ? (

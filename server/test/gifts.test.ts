@@ -393,7 +393,8 @@ describe("objects of the garden", () => {
 
 describe("claiming the offer of an object", () => {
   it("gives one code, even on a double tap or after a lost answer", async () => {
-    const campaign = await createCampaign(await createOffer());
+    const offer = await createOffer();
+    const campaign = await createCampaign(offer);
     const { patient } = await unlockedPatient();
     const answers = await Promise.all([
       claim(patient, campaign.id),
@@ -408,7 +409,7 @@ describe("claiming the offer of an object", () => {
     expect(n).toBe(1);
     const mine = await advantage(patient, campaign.id);
     expect(mine).toMatchObject({ state: "claimed", qr: null });
-    await call("POST", `/v1/gifts/${mine.redemptionId}/used`, undefined, patient.headers);
+    expect((await call("POST", `/v1/admin/offers/${offer}/redeem`, { code: mine.code })).statusCode).toBe(200);
     expect(await advantage(patient, campaign.id)).toMatchObject({ state: "used", code: null });
     // Used: claiming again changes nothing.
     await claim(patient, campaign.id);
@@ -493,7 +494,9 @@ describe("claiming the offer of an object", () => {
     const { redemptionId, code } = await advantage(one, campaign.id);
     const { patient: two } = await unlockedPatient();
     expect(JSON.stringify(await gifts(two))).not.toContain(code);
-    expect((await call("POST", `/v1/gifts/${redemptionId}/used`, undefined, two.headers)).statusCode).toBe(404);
+    // Nobody can declare a code used from the app, not even its owner.
+    for (const { headers } of [one, two])
+      expect((await call("POST", `/v1/gifts/${redemptionId}/used`, undefined, headers)).statusCode).toBe(404);
     expect((await advantage(one, campaign.id)).state).toBe("claimed");
   });
 
@@ -509,6 +512,166 @@ describe("claiming the offer of an object", () => {
     expect(await advantage(patient, campaign.id)).toMatchObject({ state: "refunded", code: null });
     const { patient: next } = await unlockedPatient();
     expect((await advantage(next, campaign.id)).state).toBe("unavailable");
+  });
+});
+
+describe("the partner's till", () => {
+  const partnerOf = async (offer: string) =>
+    (await t.db.query<{ partner_id: string }>("SELECT partner_id FROM offers WHERE id = $1", [offer]))[0]!.partner_id;
+  const openTill = async (offer: string) => {
+    const { key } = (await call("POST", `/v1/admin/partners/${await partnerOf(offer)}/till-key`)).json();
+    return { authorization: `Till ${key}` };
+  };
+  const till = (headers: Record<string, string>, action: "check" | "redeem", code: string) =>
+    call("POST", `/v1/partner/${action}`, { code }, headers);
+
+  /** A patient with a claimed code, and the object of the campaign in her garden. */
+  async function claimed(patch: object = {}) {
+    const offer = await createOffer(3, patch);
+    const campaign = await createCampaign(offer, { points: 20 });
+    const { patient } = await unlockedPatient();
+    const mine = await garden(patient);
+    const { ZONES } = await import("../../shared/garden/engine");
+    const { GARDEN_OBJECTS_BY_SLUG } = await import("../../shared/catalog");
+    // Every zone is opened for the test, then the object is placed for real.
+    await t.db.query("UPDATE gardens SET unlocked_zones = $2 WHERE user_id = $1", [
+      patient.user.id,
+      ZONES.map(({ id }) => id),
+    ]);
+    const zones = GARDEN_OBJECTS_BY_SLUG.get(campaign.objectSlug)!.zones;
+    const taken = new Set(mine.garden.items.map((item: { x: number; z: number }) => `${item.x}:${item.z}`));
+    const zone = ZONES.find(({ id }) => zones.includes(id))!;
+    let cell = { x: zone.x0, z: zone.z0 };
+    while (taken.has(`${cell.x}:${cell.z}`)) cell = { x: cell.x + 1, z: cell.z };
+    const placed = await call(
+      "POST",
+      "/v1/garden/operations",
+      {
+        baseVersion: mine.garden.version,
+        operations: [{ type: "place", itemId: "gift-item", objectSlug: campaign.objectSlug, ...cell, rotation: 90 }],
+      },
+      patient.headers,
+    );
+    expect(placed.statusCode).toBe(200);
+    await claim(patient, campaign.id);
+    const { code } = await advantage(patient, campaign.id);
+    return { offer, campaign, patient, code, headers: await openTill(offer) };
+  }
+
+  it("confirms a code once, and leaves the object, its place and its history untouched", async () => {
+    const { campaign, patient, code, headers } = await claimed();
+    const before = await garden(patient);
+    expect(before.garden.items.map((item: { id: string }) => item.id)).toContain("gift-item");
+    // Showing or checking the code does not spend it.
+    expect((await till(headers, "check", code)).json()).toMatchObject({
+      state: "valid",
+      title: "Rouge à lèvres offert",
+    });
+    expect((await advantage(patient, campaign.id)).state).toBe("claimed");
+    expect((await till(headers, "redeem", code.toLowerCase())).json()).toMatchObject({
+      state: "used",
+      confirmed: true,
+    });
+    expect((await till(headers, "redeem", code)).json()).toMatchObject({ state: "used", confirmed: false });
+    expect(await advantage(patient, campaign.id)).toMatchObject({ state: "used", code: null, unlocked: true });
+    expect(await garden(patient)).toEqual(before);
+    const events = await t.db.query(
+      "SELECT e.event, e.actor FROM redemption_events e JOIN redemptions r ON r.id = e.redemption_id WHERE r.user_id = $1 ORDER BY e.created_at",
+      [patient.user.id],
+    );
+    expect(events).toEqual([
+      { event: "claimed", actor: "patient" },
+      { event: "redeemed", actor: "partner" },
+    ]);
+    // What was used cannot be refunded behind the partner's back.
+    expect((await call("POST", `/v1/admin/offers/${campaign.id}/refund`, { code })).statusCode).toBe(404);
+  });
+
+  it("accepts a code only once, even from two tills at the same moment", async () => {
+    const { code, headers, patient } = await claimed();
+    const answers = await Promise.all(Array.from({ length: 5 }, () => till(headers, "redeem", code)));
+    expect(answers.filter((answer) => answer.json().confirmed)).toHaveLength(1);
+    const [row] = await t.db.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM redemption_events e JOIN redemptions r ON r.id = e.redemption_id WHERE r.user_id = $1 AND e.event = 'redeemed'",
+      [patient.user.id],
+    );
+    expect(row!.n).toBe(1);
+  });
+
+  it("knows nothing about the patient, and nothing about the codes of others", async () => {
+    const { code, headers, patient } = await claimed();
+    const answer = await till(headers, "check", code);
+    expect(Object.keys(answer.json()).sort()).toEqual(["conditions", "state", "title", "usedAt", "validUntil"]);
+    expect(answer.body).not.toContain(patient.user.id);
+    const other = await openTill(await createOffer());
+    expect((await till(other, "redeem", code)).json()).toMatchObject({ state: "unknown", confirmed: false });
+    for (const wrong of [{}, { authorization: "Till AAAAAA-AAAAAA-AAAAAA-AAAAAA" }, patient.headers])
+      expect((await till(wrong as Record<string, string>, "redeem", code)).statusCode).toBe(401);
+    // The key opens the till, and nothing else.
+    expect((await call("GET", "/v1/garden", undefined, headers)).statusCode).toBe(401);
+    expect((await call("GET", "/v1/admin/gifts", undefined, headers)).statusCode).toBe(401);
+  });
+
+  it("stops the previous key when a new one is made, and never keeps the key itself", async () => {
+    const offer = await createOffer();
+    const first = await openTill(offer);
+    const second = await openTill(offer);
+    expect((await call("GET", "/v1/partner", undefined, first)).statusCode).toBe(401);
+    expect((await call("GET", "/v1/partner", undefined, second)).statusCode).toBe(200);
+    const [row] = await t.db.query("SELECT * FROM partners WHERE id = $1", [await partnerOf(offer)]);
+    expect(JSON.stringify(row)).not.toContain(second.authorization.slice(5));
+    expect((await call("GET", "/v1/admin/gifts")).body).not.toContain("till_key");
+  });
+
+  it("honours a code after the campaign, but not after its last day; the object stays in both cases", async () => {
+    const { offer, campaign, patient, code, headers } = await claimed();
+    await pause(campaign.id);
+    await call("POST", `/v1/admin/offers/${offer}/status`, { status: "archived" });
+    expect((await till(headers, "check", code)).json().state).toBe("valid");
+    await t.db.query(
+      "UPDATE offers SET starts_on = current_date - 9, ends_on = current_date - 5, valid_until = current_date - 3 WHERE id = $1",
+      [offer],
+    );
+    const before = await garden(patient);
+    expect((await till(headers, "redeem", code)).json()).toMatchObject({ state: "expired", confirmed: false });
+    expect((await advantage(patient, campaign.id)).state).toBe("expired");
+    expect(await garden(patient)).toEqual(before);
+    // No campaign that someone unlocked can be erased, so nothing can follow it.
+    await expect(t.db.query("DELETE FROM campaigns WHERE id = $1", [campaign.id])).rejects.toThrow();
+  });
+
+  it("gives a new offer to an object she already owns, without a second object nor the old points", async () => {
+    const { campaign, patient, code, headers } = await claimed();
+    await till(headers, "redeem", code);
+    await pause(campaign.id);
+    const before = await garden(patient);
+    const balance = (await gifts(patient)).balance;
+    const next = await createCampaign(await createOffer(), { objectSlug: campaign.objectSlug, points: 5 });
+    // The same step as after a completed mission, twice: it counts once.
+    const { unlockCampaigns } = await import("../src/campaigns");
+    for (const expected of [1, 0])
+      expect(await t.db.transaction((tx) => unlockCampaigns(tx, t.config, patient.user.id))).toHaveLength(expected);
+    expect(await advantage(patient, next.id)).toMatchObject({ state: "available", objectSlug: campaign.objectSlug });
+    expect(await garden(patient)).toMatchObject({ garden: before.garden, inventory: before.inventory });
+    expect((await gifts(patient)).balance).toBe(balance + 5);
+  });
+
+  it("lets the team confirm for a partner without internet, and says why it refuses", async () => {
+    const { offer, patient, campaign, code } = await claimed();
+    const confirmUse = (value: string) => call("POST", `/v1/admin/offers/${offer}/redeem`, { code: value });
+    expect((await confirmUse("INCONNU-1")).json().error).toContain("Aucune patiente");
+    expect((await confirmUse(code)).statusCode).toBe(200);
+    expect((await confirmUse(code)).json().error).toContain("déjà utilisé");
+    expect((await advantage(patient, campaign.id)).state).toBe("used");
+    const shared = await createOffer(0, { sharedCode: "BLOOM10", quota: 5 });
+    expect((await till(await openTill(shared), "redeem", "bloom10")).json()).toMatchObject({ state: "shared" });
+  });
+
+  it("serves the till page without any access to the dashboard", async () => {
+    const page = await t.app.inject({ url: "/caisse/" });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain("Caisse partenaire");
+    expect((await t.app.inject({ url: "/caisse/caisse.js" })).statusCode).toBe(200);
   });
 });
 

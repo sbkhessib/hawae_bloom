@@ -33,3 +33,19 @@ it("undoes and redoes the campaigns migration without losing gardens, points or 
     await t.close();
   }
 });
+
+it("undoes and redoes the partner validation without losing used codes nor gardens", async () => {
+  const t = await createTestApp();
+  try {
+    const { headers } = await register(t);
+    const garden = async () => (await t.app.inject({ url: "/v1/garden", headers })).json();
+    const before = await garden();
+    await t.db.exec(
+      await readFile(new URL("../migrations/rollback/0012_partner_validation.down.sql", import.meta.url), "utf8"),
+    );
+    expect(await migrate(t.db)).toEqual(["0012_partner_validation.sql"]);
+    expect(await garden()).toEqual(before);
+  } finally {
+    await t.close();
+  }
+});

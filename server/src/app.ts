@@ -14,6 +14,7 @@ import { AGE_RANGES, LIFE_STAGES, MISSION_CATEGORIES, RARITIES, SENSITIVE_TOPICS
 import { adminRoutes } from "./admin-routes";
 import { dashboardRoutes, publicRoutes } from "./dashboard-routes";
 import { giftAdminRoutes, giftRoutes } from "./gift-routes";
+import { partnerRoutes } from "./partner-routes";
 import { createSender, NEWSLETTER_LANGUAGES, type Mailer, type NewsletterLanguage } from "./newsletter";
 import { checkTwoFactor, startTwoFactor } from "./two-factor";
 import {
@@ -145,6 +146,13 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
     root: fileURLToPath(new URL("../admin/", import.meta.url)),
     prefix: "/admin/",
     index: "index.html",
+  });
+  // The partners' till has its own address: nothing of the dashboard is needed there.
+  await app.register(fastifyStatic, {
+    root: fileURLToPath(new URL("../admin/caisse/", import.meta.url)),
+    prefix: "/caisse/",
+    index: "index.html",
+    decorateReply: false,
   });
 
   // Answers hold personal data: neither the browser nor a proxy keeps a copy.
@@ -760,6 +768,7 @@ export async function buildApp(context: AppContext): Promise<FastifyInstance> {
   await app.register(publicRoutes, { context });
   await app.register(giftRoutes, { context });
   await app.register(giftAdminRoutes, { context });
+  await app.register(partnerRoutes, { context });
   await app.register(dashboardRoutes, { context, sender });
   if (sender) {
     // Finishes a newsletter interrupted by a restart.

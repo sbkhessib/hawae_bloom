@@ -693,11 +693,16 @@ export function Scenery({ land, seed, profile }: { land: Land; seed: number; pro
   const [frozen] = useMemo(() => [land], [seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const plan = sceneryPlan(frozen, seed, profile.scenery);
-    return (["round", "cypress", "pine", "bush", "rock", "reed"] as const).map((kind) => ({
-      kind,
-      items: plan.filter((item) => item.kind === kind),
-    }));
-  }, [frozen, seed, profile.scenery]);
+    // Full foliage only for what stands close to the garden.
+    const edge = profile.near ? 10 + profile.near / 5 : 0;
+    return (["round", "cypress", "pine", "bush", "rock", "reed"] as const).flatMap((kind) =>
+      [true, false].map((close) => ({
+        kind,
+        detail: close ? 12 : 6,
+        items: plan.filter((item) => item.kind === kind && Math.hypot(item.x, item.z) < edge === close),
+      })),
+    );
+  }, [frozen, seed, profile.scenery, profile.near]);
   const village = useMemo(() => villageGeometry(frozen), [frozen]);
   useEffect(() => () => village.dispose(), [village]);
   useFrame(({ camera }) => {
@@ -705,10 +710,9 @@ export function Scenery({ land, seed, profile }: { land: Land; seed: number; pro
     const away = Math.hypot(camera.position.x, camera.position.y, camera.position.z);
     CLEARING.value = Math.max(2.4, away - 6.2);
   });
-  const detail = profile.near ? 12 : 6;
   return (
     <>
-      {groups.map(({ kind, items }) =>
+      {groups.map(({ kind, items, detail }) =>
         items.length ? (
           <instancedMesh
             key={`${kind}:${items.length}:${detail}`}

@@ -24,6 +24,7 @@ import {
   pointsOf,
   savePointsConfig,
 } from "./points";
+import { codeBody, newTillKey, recordEvent, redeemCode } from "./partner-routes";
 import { audit, countMetric, HttpError, lockUser } from "./services";
 
 export const PARTNER_CATEGORIES = ["beauty", "wellbeing", "fashion", "books", "home", "family", "leisure"] as const;
@@ -194,17 +195,6 @@ export async function giftRoutes(app: FastifyInstance, { context }: { context: A
       await countMetric(db, "campaign_viewed", id);
     return { ok: true };
   });
-
-  /** She tidies her own list: the partner keeps the only valid record of a code. */
-  app.post("/v1/gifts/:id/used", { preHandler: auth }, async (request) => {
-    const { id } = parse(idParams, request.params);
-    const updated = await db.query(
-      "UPDATE redemptions SET status = 'used' WHERE id = $1 AND user_id = $2 AND status IN ('active', 'used') RETURNING id",
-      [id, userOf(request).id],
-    );
-    if (!updated.length) throw new HttpError(404, "Cadeau introuvable");
-    return { ok: true };
-  });
 }
 
 // ---------------------------------------------------------------- Dashboard, administrator only
@@ -314,7 +304,7 @@ export async function giftAdminRoutes(app: FastifyInstance, { context }: { conte
         used: hideSmall(campaign.used),
       })),
       partners: await db.query(
-        "SELECT id, name, category, website, contact, active FROM partners ORDER BY lower(name)",
+        `SELECT id, name, category, website, contact, active, till_key_hash IS NOT NULL AS "hasTill" FROM partners ORDER BY lower(name)`,
       ),
       offers: await db.query(
         `SELECT o.id, o.partner_id AS "partnerId", p.name AS partner, p.active AS "partnerActive", o.texts, o.cost, o.kind, o.shared_code AS "sharedCode", o.quota, o.show_qr AS "showQr",
@@ -508,12 +498,50 @@ export async function giftAdminRoutes(app: FastifyInstance, { context }: { conte
   app.get("/v1/admin/offers/:id/codes", admin, async (request) => {
     const { id } = parse(idParams, request.params);
     const codes = await db.query(
-      `SELECT c.code, CASE WHEN r.status = 'refunded' THEN 'refunded' WHEN c.taken_at IS NULL THEN 'free' ELSE 'given' END AS state
+      `SELECT c.code, CASE WHEN r.status IN ('refunded', 'used') THEN r.status WHEN c.taken_at IS NULL THEN 'free' ELSE 'given' END AS state
        FROM offer_codes c LEFT JOIN redemptions r ON r.code_id = c.id WHERE c.offer_id = $1 ORDER BY c.code`,
       [id],
     );
     await audit(db, userOf(request).id, "admin.offer.export", id);
     return { codes };
+  });
+
+  /** For a partner without internet: the team confirms the codes of the list it sends back. */
+  app.post("/v1/admin/offers/:id/redeem", admin, async (request) => {
+    const { id } = parse(idParams, request.params);
+    const { code } = parse(codeBody, request.body);
+    const [offer] = await db.query<{ partner_id: string }>("SELECT partner_id FROM offers WHERE id = $1", [id]);
+    if (!offer) throw new HttpError(404, "Offre introuvable");
+    await db.transaction(async (tx) => {
+      const { state, confirmed } = await redeemCode(tx, offer.partner_id, code, "staff");
+      if (!confirmed)
+        throw new HttpError(
+          409,
+          {
+            used: "Ce code est déjà utilisé.",
+            expired: "Ce code a dépassé sa date limite.",
+            refunded: "Ce code a été annulé.",
+            shared: "Un code partagé ne se valide pas un par un.",
+            unknown: "Aucune patiente n'a reçu ce code.",
+            valid: "Ce code vient de changer. Réessayez.",
+          }[state],
+        );
+      await audit(tx, userOf(request).id, "admin.offer.redeem", code);
+    });
+    return { ok: true };
+  });
+
+  /** A new key for the partner's till; the previous one stops working at once. */
+  app.post("/v1/admin/partners/:id/till-key", admin, async (request) => {
+    const { id } = parse(idParams, request.params);
+    const { key, hash } = newTillKey();
+    const [partner] = await db.query<{ name: string }>(
+      "UPDATE partners SET till_key_hash = $2, updated_at = now() WHERE id = $1 RETURNING name",
+      [id, hash],
+    );
+    if (!partner) throw new HttpError(404, "Partenaire introuvable");
+    await audit(db, userOf(request).id, "admin.partner.key", partner.name);
+    return { key };
   });
 
   /** The partner refused a code: the points come back, the code is never given again. */
@@ -523,14 +551,16 @@ export async function giftAdminRoutes(app: FastifyInstance, { context }: { conte
     await db.transaction(async (tx) => {
       const [gift] = await tx.query<{ id: string; user_id: string; cost: number }>(
         `UPDATE redemptions r SET status = 'refunded' FROM offer_codes c
-         WHERE c.id = r.code_id AND c.offer_id = $1 AND c.code = $2 AND r.status <> 'refunded' RETURNING r.id, r.user_id, r.cost`,
+         WHERE c.id = r.code_id AND c.offer_id = $1 AND c.code = $2 AND r.status = 'active' RETURNING r.id, r.user_id, r.cost`,
         [id, code],
       );
-      if (!gift) throw new HttpError(404, "Aucun cadeau en cours avec ce code.");
+      if (!gift)
+        throw new HttpError(404, "Aucun cadeau en cours avec ce code : il est inconnu, déjà utilisé ou déjà annulé.");
       await tx.query(
         "INSERT INTO point_transactions (id, user_id, key, kind, amount, day) VALUES ($1, $2, $3, 'refund', $4, $5::date)",
         [randomUUID(), gift.user_id, `refund:${gift.id}`, gift.cost, dayIn(new Date())],
       );
+      await recordEvent(tx, gift.id, "refunded", "staff");
       await audit(tx, userOf(request).id, "admin.offer.refund", code);
     });
     return { ok: true };

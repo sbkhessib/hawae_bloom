@@ -249,9 +249,14 @@ export async function claimAdvantage(
     if (!code) throw new HttpError(409, "Cet avantage est épuisé.");
     codeId = code.id;
   }
+  const redemptionId = randomUUID();
   await tx.query(
     "INSERT INTO redemptions (id, user_id, offer_id, code_id, shared_code, cost, campaign_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    [randomUUID(), userId, offer.id, codeId, offer.shared_code, offer.cost, campaignId],
+    [redemptionId, userId, offer.id, codeId, offer.shared_code, offer.cost, campaignId],
+  );
+  await tx.query(
+    "INSERT INTO redemption_events (id, redemption_id, event, actor) VALUES ($1, $2, 'claimed', 'patient')",
+    [randomUUID(), redemptionId],
   );
   if (offer.cost > 0)
     await tx.query(

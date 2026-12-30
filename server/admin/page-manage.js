@@ -260,6 +260,8 @@ const ACTIONS = {
   "admin.campaign.save": "a enregistré une campagne du jardin",
   "admin.campaign.published": "a activé une campagne du jardin",
   "admin.campaign.paused": "a mis en pause une campagne du jardin",
+  "admin.partner.key": "a créé une clé de caisse",
+  "admin.offer.redeem": "a validé un code utilisé",
   "admin.partner.save": "a enregistré un partenaire",
   "admin.partner.active": "a activé un partenaire",
   "admin.partner.inactive": "a désactivé un partenaire",

@@ -421,7 +421,7 @@ export async function gifts(root, reload) {
   const download = (offer) =>
     act(async () => {
       const { codes } = await api(`/v1/admin/offers/${offer.id}/codes`);
-      const states = { free: "libre", given: "donné à une patiente", refunded: "annulé, à refuser" };
+      const states = { free: "libre", given: "donné à une patiente", used: "utilisé", refunded: "annulé, à refuser" };
       const lines = [
         "Code;État;Utilisable jusqu'au",
         ...codes.map(({ code, state }) => `${code};${states[state]};${offer.validUntil}`),
@@ -435,6 +435,39 @@ export async function gifts(root, reload) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }, "Liste téléchargée. Envoyez-la au partenaire par un moyen privé.");
+
+  const confirmUse = (offer) =>
+    openForm({
+      title: "Valider un code utilisé",
+      intro: "Pour un partenaire sans internet : saisissez le code qu'il a accepté. La patiente garde son objet.",
+      submitLabel: "Valider l'utilisation",
+      fields: [{ name: "code", label: "Code", required: true, minlength: 3, maxlength: 40 }],
+      submit: async ({ code }) => {
+        await api(`/v1/admin/offers/${offer.id}/redeem`, { method: "POST", body: { code } });
+        await reload("Code marqué comme utilisé.");
+      },
+    });
+  const tillKey = (partner) => {
+    if (partner.hasTill && !confirm("L'ancienne clé de ce partenaire ne marchera plus. Continuer ?")) return;
+    void act(
+      async () => {
+        const { key } = await api(`/v1/admin/partners/${partner.id}/till-key`, { method: "POST" });
+        openView(
+          `Clé de caisse : ${partner.name}`,
+          el("p", {}, "Notez-la maintenant : elle ne sera plus affichée. Donnez-la au partenaire par un moyen privé."),
+          el("p", { class: "key" }, key),
+          el("p", {}, "Page à ouvrir à la caisse :"),
+          el("p", { class: "break" }, `${location.origin}/caisse/`),
+          el(
+            "p",
+            { class: "muted" },
+            "Elle sert seulement à vérifier et valider les codes. Aucune information sur la patiente n'y apparaît.",
+          ),
+        );
+      },
+      partner.hasTill ? "Nouvelle clé créée." : "Clé créée.",
+    );
+  };
 
   const refund = (offer) =>
     openForm({
@@ -503,7 +536,10 @@ export async function gifts(root, reload) {
           offer.codes && !offer.sharedCode ? button("Liste pour le partenaire", () => download(offer), "ghost") : null,
           button("Modifier", () => editOffer(offer), "ghost"),
           offer.codes > offer.available && !offer.sharedCode
-            ? button("Annuler un cadeau", () => refund(offer), "ghost")
+            ? [
+                button("Valider un code", () => confirmUse(offer), "ghost"),
+                button("Annuler un cadeau", () => refund(offer), "ghost"),
+              ]
             : null,
         ],
       ]),
@@ -524,6 +560,7 @@ export async function gifts(root, reload) {
         partner.active ? badge("published", "Actif") : badge("archived", "Désactivé"),
         [
           button("Modifier", () => editPartner(partner), "ghost"),
+          button(partner.hasTill ? "Nouvelle clé de caisse" : "Clé de caisse", () => tillKey(partner), "ghost"),
           button(
             partner.active ? "Désactiver" : "Activer",
             () =>
@@ -731,7 +768,7 @@ export async function campaigns(root, reload) {
     el(
       "p",
       { class: "muted" },
-      "Les résultats sont des totaux : personne n'est identifié, et un nombre entre 1 et 4 s'affiche « moins de 5 ». « Utilisée » compte les patientes qui l'ont indiqué elles-mêmes.",
+      "Les résultats sont des totaux : personne n'est identifié, et un nombre entre 1 et 4 s'affiche « moins de 5 ». « Utilisée » compte les codes validés par le partenaire à sa caisse, ou par l'équipe.",
     ),
   ]);
 }
